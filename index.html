@@ -1,0 +1,2638 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>공동체 퀴즈 게임 - 실시간 전술 퀴즈 해전</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome 아이콘 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background: radial-gradient(circle at center, #0f172a 0%, #020617 100%);
+            color: #e2e8f0;
+            user-select: none;
+            overflow-x: hidden;
+        }
+
+        .font-radar {
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        .radar-grid {
+            background-image: 
+                linear-gradient(to right, rgba(16, 185, 129, 0.08) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(16, 185, 129, 0.08) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+
+        /* 화면 전환 애니메이션 */
+        .screen-transition {
+            animation: fadeSlideIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes fadeSlideIn {
+            from { opacity: 0; transform: translateY(14px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        /* 라운드 전환 배너 애니메이션 */
+        .round-banner-anim {
+            animation: roundBannerPop 1.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes roundBannerPop {
+            0% { opacity: 0; transform: scale(0.6); }
+            18% { opacity: 1; transform: scale(1.05); }
+            82% { opacity: 1; transform: scale(1); }
+            100% { opacity: 0; transform: scale(1.12); pointer-events: none; }
+        }
+
+        /* 퀴즈 칸 클릭 팝업 애니메이션 */
+        .quiz-open-anim {
+            animation: quizPop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        @keyframes quizPop {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        /* 그리드 셀 기본 스타일 */
+        .cell {
+            aspect-ratio: 1 / 1;
+            transition: all 0.15s ease;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .ocean-cell {
+            background-color: rgba(15, 23, 42, 0.88);
+            border: 1px solid rgba(56, 189, 248, 0.25);
+        }
+
+        .ocean-cell:hover:not(.solved-cell):not(.disabled-cell) {
+            background-color: rgba(16, 185, 129, 0.25);
+            border-color: #10b981;
+            cursor: pointer;
+            box-shadow: inset 0 0 10px rgba(16, 185, 129, 0.45);
+            z-index: 5;
+        }
+
+        /* 배치 미리보기 */
+        .preview-valid {
+            background-color: rgba(56, 189, 248, 0.55) !important;
+            border-color: #38bdf8 !important;
+        }
+        .preview-invalid {
+            background-color: rgba(239, 68, 68, 0.55) !important;
+            border-color: #ef4444 !important;
+        }
+
+        /* 배치 단계 아군 함선 표시 */
+        .my-ship-cell {
+            background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
+            border: 1.5px solid #38bdf8;
+            box-shadow: inset 0 0 8px rgba(56, 189, 248, 0.45);
+        }
+
+        /* 퀴즈 등록 표시 점 */
+        .has-quiz-dot::before {
+            content: '';
+            position: absolute;
+            top: 3px;
+            right: 3px;
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background-color: #fbbf24;
+            opacity: 0.85;
+        }
+
+        /* 해결된 칸 (사용 불가) */
+        .solved-cell {
+            background-color: rgba(30, 41, 59, 0.92) !important;
+            cursor: not-allowed;
+        }
+
+        /* 명중 (불타는 전함 상태) */
+        .hit-fire {
+            background-color: rgba(127, 29, 29, 0.55) !important;
+            animation: explosion 0.55s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .fire-icon-anim {
+            animation: burningFlicker 0.8s infinite alternate;
+        }
+
+        @keyframes burningFlicker {
+            0% { transform: scale(0.95) rotate(-4deg); filter: drop-shadow(0 0 4px #f97316); }
+            100% { transform: scale(1.15) rotate(4deg); filter: drop-shadow(0 0 10px #ef4444); }
+        }
+
+        /* 빗나감 (빈칸 물보라) */
+        .miss-splash {
+            background-color: rgba(30, 58, 138, 0.45) !important;
+            border-color: #38bdf8 !important;
+            animation: splashRing 0.55s ease-out;
+        }
+
+        @keyframes explosion {
+            0% { transform: scale(0.45); background-color: #fef08a; }
+            50% { transform: scale(1.25); background-color: #f97316; }
+            100% { transform: scale(1); }
+        }
+
+        @keyframes splashRing {
+            0% { transform: scale(0.35); opacity: 0; }
+            60% { transform: scale(1.2); opacity: 1; }
+            100% { transform: scale(1); opacity: 0.95; }
+        }
+
+        /* 포탄 발사 비행 이펙트 */
+        .projectile {
+            position: fixed;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #ffffff 0%, #fef08a 35%, #f97316 70%, #dc2626 100%);
+            box-shadow: 0 0 22px #fef08a, 0 0 40px #f97316, 0 0 55px #ef4444;
+            z-index: 9999;
+            pointer-events: none;
+            transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.85s ease-in;
+        }
+
+        .projectile::after {
+            content: '';
+            position: absolute;
+            inset: -6px;
+            border-radius: 50%;
+            border: 2px solid rgba(251, 191, 36, 0.7);
+            animation: projectilePulse 0.25s infinite alternate;
+        }
+
+        @keyframes projectilePulse {
+            from { transform: scale(0.85); opacity: 0.7; }
+            to { transform: scale(1.35); opacity: 1; }
+        }
+
+        .impact-shockwave {
+            position: fixed;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border: 3px solid #fbbf24;
+            box-shadow: 0 0 20px #f97316;
+            z-index: 9998;
+            pointer-events: none;
+            animation: shockwaveExpand 0.6s ease-out forwards;
+        }
+
+        @keyframes shockwaveExpand {
+            0% { transform: translate(-50%, -50%) scale(0.4); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; }
+        }
+
+        /* 정답 / 오답 피드백 애니메이션 */
+        .shake-wrong {
+            animation: shakeHorizontal 0.45s ease-in-out;
+        }
+        @keyframes shakeHorizontal {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+
+        .pulse-correct {
+            animation: pulseGreen 0.55s ease-out;
+        }
+        @keyframes pulseGreen {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { transform: scale(1.03); box-shadow: 0 0 0 16px rgba(16, 185, 129, 0); }
+            100% { transform: scale(1); }
+        }
+
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between p-2 sm:p-3 radar-grid">
+
+    <!-- 상단 공통 헤더 -->
+    <header class="w-full max-w-7xl mx-auto flex flex-wrap items-center justify-between bg-slate-900/90 border border-sky-500/30 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md mb-2 gap-2">
+        <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400 flex items-center justify-center text-sky-400 text-lg">
+                <i class="fa-solid fa-crosshairs"></i>
+            </div>
+            <div>
+                <h1 id="header-game-title" class="text-base sm:text-lg font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-emerald-400">
+                    공동체 퀴즈 게임
+                </h1>
+                <p id="header-role-badge" class="text-[11px] text-slate-400 font-bold">실시간 멀티플레이어 전술 퀴즈 해전</p>
+            </div>
+        </div>
+
+        <!-- 방 정보 및 라운드 표시 -->
+        <div id="header-room-info" class="hidden flex flex-wrap items-center gap-3 bg-slate-950 border border-slate-700 px-3.5 py-1.5 rounded-xl">
+            <div class="text-xs flex items-center">
+                <span class="text-slate-400">방 코드:</span>
+                <span id="display-room-code" class="font-radar font-black text-amber-400 text-sm ml-1.5 select-all">----</span>
+                <button id="btn-copy-code" class="ml-1.5 text-slate-400 hover:text-white transition" title="방 코드 복사">
+                    <i class="fa-regular fa-copy"></i>
+                </button>
+            </div>
+            <div class="h-4 w-px bg-slate-700"></div>
+            <div class="text-xs">
+                <span class="text-slate-400">현재 라운드:</span>
+                <span id="display-round" class="font-radar font-black text-emerald-400 text-sm ml-1">준비 중</span>
+            </div>
+            <button id="btn-open-admin-tab" class="hidden ml-1 px-2.5 py-1 rounded-lg bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/50 text-purple-200 text-[11px] font-bold transition">
+                <i class="fa-solid fa-sliders mr-1"></i>관리자 창 열기
+            </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <button id="btn-sound" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-400 transition" title="효과음 켜기/끄기">
+                <i class="fa-solid fa-volume-high" id="sound-icon"></i>
+            </button>
+            <button id="btn-leave-room" class="hidden px-3 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-800 border border-rose-500/50 text-rose-200 text-xs font-bold transition">
+                <i class="fa-solid fa-right-from-bracket mr-1"></i>나가기
+            </button>
+        </div>
+    </header>
+
+    <!-- 토스트 알림 메시지 -->
+    <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-full max-w-md px-4"></div>
+
+    <!-- 라운드 전환 대형 오버레이 애니메이션 -->
+    <div id="round-overlay" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md hidden items-center justify-center z-50 pointer-events-none">
+        <div class="text-center round-banner-anim px-4">
+            <div class="text-sky-400 font-radar text-xs sm:text-sm tracking-widest mb-2">TACTICAL PHASE SHIFT</div>
+            <h2 id="round-overlay-title" class="text-4xl sm:text-6xl font-black text-white font-radar drop-shadow-[0_0_24px_rgba(56,189,248,0.85)]">
+                ROUND 1
+            </h2>
+            <p id="round-overlay-sub" class="text-emerald-400 font-bold text-base sm:text-xl mt-3">퀴즈 칸을 선택하여 공격권을 확보하십시오!</p>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 0. 시작화면 (메인 타이틀 + 게임 시작 버튼 / 아래로 드래그 시 히든 관리자) -->
+    <!-- ===================================================================== -->
+    <main id="screen-lobby" class="w-full max-w-2xl mx-auto my-auto p-4 text-center screen-transition">
+        <div class="bg-slate-900/90 border-2 border-sky-500/40 rounded-3xl p-8 sm:p-12 shadow-[0_0_60px_rgba(14,165,233,0.2)] backdrop-blur-md relative overflow-hidden">
+            <div class="w-24 h-24 mx-auto mb-5 rounded-3xl bg-sky-500/15 border-2 border-sky-400 flex items-center justify-center text-sky-400 text-4xl shadow-[0_0_30px_rgba(56,189,248,0.35)]">
+                <i class="fa-solid fa-ship"></i>
+            </div>
+
+            <div class="text-xs sm:text-sm font-radar tracking-[0.25em] text-emerald-400 font-bold mb-2">
+                TACTICAL QUIZ BATTLE
+            </div>
+
+            <h2 id="lobby-custom-title" class="text-3xl sm:text-5xl font-black text-white tracking-tight mb-4 drop-shadow-lg">
+                공동체 퀴즈 게임
+            </h2>
+
+            <p class="text-xs sm:text-sm text-slate-300 max-w-md mx-auto leading-relaxed mb-8">
+                진행자가 공유한 <span class="text-amber-400 font-bold">방 코드</span>를 입력해 게임에 참가합니다.
+            </p>
+
+            <!-- 메인 게임 시작 버튼 (클릭 시 참가 팝업 / 아래로 드래그 시 숨겨진 관리자 메뉴 오픈) -->
+            <button id="btn-open-join-modal" draggable="false" class="w-full max-w-sm mx-auto py-4 px-8 rounded-2xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-black text-lg sm:text-xl shadow-[0_0_30px_rgba(56,189,248,0.45)] transition-transform duration-150 flex items-center justify-center gap-3 touch-none select-none cursor-pointer">
+                <i class="fa-solid fa-play pointer-events-none"></i>
+                <span class="pointer-events-none">게임 시작</span>
+            </button>
+        </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- 참가자 & 진행화면(관전모드) 통합 입장 팝업 모달 -->
+    <!-- ===================================================================== -->
+    <div id="join-room-modal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md hidden items-center justify-center z-50 p-4">
+        <div class="bg-slate-900 border-2 border-sky-500/50 rounded-3xl p-6 max-w-md w-full shadow-2xl quiz-open-anim">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+                <h3 class="text-lg font-black text-sky-400">
+                    <i class="fa-solid fa-right-to-bracket mr-2"></i>작전 방 입장하기
+                </h3>
+                <button id="btn-close-join-modal" class="text-slate-400 hover:text-white text-lg">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1.5">방 코드 (4자리)</label>
+                    <input type="text" id="lobby-room-code" maxlength="4" placeholder="예: A7K9" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-center font-radar font-black text-xl uppercase tracking-[0.25em] text-amber-400 focus:border-amber-400 outline-none">
+                    <p id="join-room-preview-title" class="text-[11px] text-emerald-400 font-bold text-center mt-1.5 hidden"></p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1.5">참가 역할 / 소속 팀 선택</label>
+                    <select id="lobby-role-select" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white focus:border-sky-400 outline-none">
+                        <option value="1">1팀 (레드)</option>
+                        <option value="2">2팀 (블루)</option>
+                        <option value="3">3팀 (그린)</option>
+                        <option value="4">4팀 (퍼플)</option>
+                        <option value="DISPLAY">📺 진행화면 (전체 공유 / 관전 모드)</option>
+                    </select>
+                </div>
+
+                <div id="join-team-name-wrapper">
+                    <label class="block text-xs font-bold text-slate-400 mb-1.5">팀 이름 설정 (선택)</label>
+                    <input type="text" id="lobby-team-name" maxlength="12" placeholder="예: 충무공함대 (비워두면 기본 팀명 사용)" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-sky-400 outline-none">
+                </div>
+
+                <button id="btn-join-room" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-black text-base shadow-lg transition">
+                    작전 구역 입장하기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 히든 관리자 메뉴 진입 팝업 (시작 버튼 아래로 드래그 시 표시) -->
+    <!-- ===================================================================== -->
+    <div id="admin-entry-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md hidden items-center justify-center z-50 p-4">
+        <div class="bg-slate-900 border-2 border-purple-500/60 rounded-3xl p-6 max-w-md w-full shadow-[0_0_50px_rgba(168,85,247,0.3)] quiz-open-anim">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+                <h3 class="text-lg font-black text-purple-400">
+                    <i class="fa-solid fa-user-shield mr-2"></i>관리자 콘솔 진입
+                </h3>
+                <button id="btn-close-admin-modal" class="text-slate-400 hover:text-white text-lg">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4">
+                <div class="p-4 rounded-2xl bg-slate-950 border border-purple-500/30">
+                    <h4 class="text-sm font-black text-white mb-1">새 게임 방 개설하기</h4>
+                    <p class="text-xs text-slate-400 mb-3">방 코드를 생성하고 게임 제목, 팀 수, 퀴즈를 설정합니다.</p>
+                    <button id="btn-create-room" class="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white font-black text-sm shadow-lg transition">
+                        <i class="fa-solid fa-plus-circle mr-1.5"></i>새 방 생성 및 관리자 화면 열기
+                    </button>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-slate-950 border border-slate-800">
+                    <h4 class="text-sm font-black text-slate-300 mb-2">기존 방 관리자 재접속</h4>
+                    <div class="flex gap-2">
+                        <input type="text" id="admin-room-code" maxlength="4" placeholder="방 코드 4자리" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-center font-radar font-black text-sm uppercase tracking-widest text-purple-400 focus:border-purple-400 outline-none">
+                        <button id="btn-join-admin" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-purple-500/40 text-purple-300 font-bold text-xs transition">
+                            접속
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 1. 진행화면 (Main Display Screen - 대형 스크린 공유용, 스크롤 없음) -->
+    <!-- ===================================================================== -->
+    <main id="screen-display" class="hidden w-full max-w-6xl mx-auto flex-1 flex flex-col justify-between gap-3 screen-transition">
+        <div class="bg-slate-900/90 border border-amber-500/40 rounded-2xl px-4 py-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+                <span id="display-phase-badge" class="px-3 py-1 rounded-full text-xs font-black bg-amber-500/20 text-amber-300 border border-amber-400/50">
+                    작전 준비 및 함선 배치 대기 중
+                </span>
+                <span id="display-sub-msg" class="text-xs sm:text-sm text-slate-300 font-bold">
+                    관리자 화면에서 퀴즈를 설정하고 각 팀이 함선 배치를 완료하면 전투가 시작됩니다.
+                </span>
+            </div>
+            <div id="display-team-legend" class="flex flex-wrap items-center gap-2 text-xs font-bold"></div>
+        </div>
+
+        <div class="flex-1 flex items-center justify-center my-auto">
+            <div class="w-full max-w-[540px] bg-slate-900/95 border-2 border-sky-500/40 rounded-2xl p-2.5 sm:p-3 shadow-[0_0_40px_rgba(14,165,233,0.15)]">
+                <div id="display-battle-grid" class="grid gap-1 bg-slate-950 p-2 rounded-xl border border-slate-800" style="grid-template-columns: repeat(10, minmax(0, 1fr));"></div>
+            </div>
+        </div>
+
+        <div id="display-turrets-bar" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- 2. 관리자 화면 (Admin Console - 전지적 시점 + 실시간 퀴즈 수정 + 라운드 통제) -->
+    <!-- ===================================================================== -->
+    <main id="screen-admin" class="hidden w-full max-w-7xl mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 screen-transition">
+        <div class="lg:col-span-6 bg-slate-900/95 border border-purple-500/40 rounded-2xl p-3.5 shadow-2xl flex flex-col justify-between">
+            <div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div>
+                        <h3 class="text-sm sm:text-base font-black text-purple-400">
+                            <i class="fa-solid fa-eye mr-1.5"></i>전지적 작전 레이더 (<span id="admin-grid-size-label">10×10</span>)
+                        </h3>
+                        <p class="text-[11px] text-slate-400">칸을 클릭하면 우측 에디터에서 퀴즈를 즉시 조회·수정할 수 있습니다.</p>
+                    </div>
+                    <button id="btn-admin-autofill" class="px-2.5 py-1.5 rounded-xl bg-emerald-900/80 hover:bg-emerald-800 border border-emerald-500/50 text-emerald-300 text-[11px] font-bold transition">
+                        <i class="fa-solid fa-wand-magic-sparkles mr-1"></i>미등록 칸 샘플 채우기
+                    </button>
+                </div>
+
+                <div id="admin-omniscient-grid" class="grid gap-1 bg-slate-950 p-2 rounded-xl border border-slate-800 max-w-[460px] mx-auto" style="grid-template-columns: repeat(10, minmax(0, 1fr));"></div>
+            </div>
+
+            <div class="mt-2.5 pt-2.5 border-t border-slate-800">
+                <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
+                    <span><i class="fa-solid fa-ship mr-1 text-sky-400"></i>팀별 배치 및 함대 생존 현황</span>
+                    <span>노란 점: 퀴즈 등록됨</span>
+                </div>
+                <div id="admin-teams-summary" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5"></div>
+            </div>
+        </div>
+
+        <div class="lg:col-span-6 flex flex-col gap-3">
+            <div class="bg-slate-900/95 border border-amber-500/40 rounded-2xl p-3.5 shadow-xl">
+                <div class="flex items-center justify-between mb-2.5">
+                    <h3 class="text-sm font-black text-amber-400"><i class="fa-solid fa-gamepad mr-1.5"></i>작전 및 게임 기본 설정</h3>
+                    <span id="admin-status-pill" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300">작전 준비 중</span>
+                </div>
+
+                <div id="admin-setup-controls" class="space-y-2">
+                    <div class="flex items-center gap-2 bg-slate-950/90 border border-slate-700/80 rounded-xl px-3 py-1.5">
+                        <span class="text-xs font-bold text-slate-300 shrink-0"><i class="fa-solid fa-heading mr-1.5 text-amber-400"></i>게임 제목</span>
+                        <input type="text" id="admin-title-input" maxlength="24" placeholder="예: 공동체 퀴즈 게임" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-bold text-white focus:border-amber-400 outline-none">
+                        <button id="btn-admin-save-title" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition">
+                            저장
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div class="flex items-center justify-between gap-2 bg-slate-950/90 border border-slate-700/80 rounded-xl px-3 py-1.5">
+                            <span class="text-xs font-bold text-slate-300"><i class="fa-solid fa-users mr-1 text-emerald-400"></i>참가 팀 수</span>
+                            <select id="admin-team-count-select" class="bg-slate-900 border border-slate-600 rounded-lg px-2 py-1 text-xs font-bold text-emerald-400 focus:border-emerald-400 outline-none">
+                                <option value="2">2팀 대전</option>
+                                <option value="3">3팀 대전</option>
+                                <option value="4">4팀 대전</option>
+                            </select>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-1.5 bg-slate-950/90 border border-slate-700/80 rounded-xl px-3 py-1.5">
+                            <span class="text-xs font-bold text-slate-300"><i class="fa-solid fa-border-all mr-1 text-sky-400"></i>격자</span>
+                            <div class="flex items-center gap-1">
+                                <input type="number" id="admin-rows-input" min="2" max="15" value="10" class="w-11 bg-slate-900 border border-slate-600 rounded-lg px-1 py-1 text-center font-radar font-bold text-xs text-amber-400 focus:border-amber-400 outline-none">
+                                <span class="text-slate-400 font-black text-xs">×</span>
+                                <input type="number" id="admin-cols-input" min="2" max="15" value="10" class="w-11 bg-slate-900 border border-slate-600 rounded-lg px-1 py-1 text-center font-radar font-bold text-xs text-amber-400 focus:border-amber-400 outline-none">
+                                <button id="btn-admin-resize-grid" class="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition">
+                                    적용
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button id="btn-admin-start-game" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-black text-sm shadow-lg transition">
+                        <i class="fa-solid fa-play mr-1.5"></i> 라운드 1 전투 개시!
+                    </button>
+                </div>
+
+                <div id="admin-battle-controls" class="hidden grid grid-cols-3 gap-2">
+                    <button id="btn-admin-reveal" class="py-2.5 px-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-xs shadow transition">
+                        <i class="fa-solid fa-eye mr-1"></i>라운드 결과 띄우기
+                    </button>
+                    <button id="btn-admin-next-round" disabled class="py-2.5 px-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white font-black text-xs shadow transition">
+                        <i class="fa-solid fa-forward-step mr-1"></i>다음 라운드 넘기기
+                    </button>
+                    <button id="btn-admin-end-game" class="py-2.5 px-2 rounded-xl bg-rose-950 hover:bg-rose-800 border border-rose-500/50 text-rose-200 font-bold text-xs transition">
+                        <i class="fa-solid fa-flag-checkered mr-1"></i>게임 종료/순위
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-slate-900/95 border border-sky-500/40 rounded-2xl p-3.5 shadow-xl">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-1.5 mb-2.5">
+                    <span class="text-xs font-black text-sky-400">
+                        <i class="fa-solid fa-pen-to-square mr-1"></i>실시간 퀴즈 에디터 — 좌표 <span id="editor-coord-label" class="font-radar text-amber-400 text-sm">A1</span>
+                    </span>
+                    <span id="editor-status-badge" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-bold">미등록</span>
+                </div>
+
+                <div class="space-y-2 text-xs">
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button type="button" data-qtype="MCQ" class="qtype-btn py-1.5 rounded-lg font-bold border border-sky-500 bg-sky-500/20 text-sky-300">4지선다</button>
+                        <button type="button" data-qtype="OX" class="qtype-btn py-1.5 rounded-lg font-bold border border-slate-700 bg-slate-800 text-slate-400">OX 퀴즈</button>
+                        <button type="button" data-qtype="SHORT" class="qtype-btn py-1.5 rounded-lg font-bold border border-slate-700 bg-slate-800 text-slate-400">단답형</button>
+                    </div>
+
+                    <input type="text" id="editor-question" placeholder="출제할 문제 내용을 입력하세요..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-sky-400 outline-none">
+
+                    <div id="editor-mcq-fields" class="space-y-1.5">
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <input type="text" id="editor-opt-0" placeholder="보기 1" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-white">
+                            <input type="text" id="editor-opt-1" placeholder="보기 2" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-white">
+                            <input type="text" id="editor-opt-2" placeholder="보기 3" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-white">
+                            <input type="text" id="editor-opt-3" placeholder="보기 4" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-white">
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-slate-400 font-bold shrink-0">정답:</span>
+                            <select id="editor-mcq-ans" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-emerald-400 font-bold">
+                                <option value="0">1번 보기</option>
+                                <option value="1">2번 보기</option>
+                                <option value="2">3번 보기</option>
+                                <option value="3">4번 보기</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="editor-ox-fields" class="hidden flex items-center gap-2">
+                        <span class="text-slate-400 font-bold shrink-0">정답:</span>
+                        <select id="editor-ox-ans" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-emerald-400 font-bold">
+                            <option value="O">O (맞다)</option>
+                            <option value="X">X (틀리다)</option>
+                        </select>
+                    </div>
+
+                    <div id="editor-short-fields" class="hidden flex items-center gap-2">
+                        <span class="text-slate-400 font-bold shrink-0">정답:</span>
+                        <input type="text" id="editor-short-ans" placeholder="정확한 정답 텍스트 입력" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-emerald-400 font-bold">
+                    </div>
+
+                    <button id="btn-save-quiz" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black transition">
+                        <i class="fa-solid fa-floppy-disk mr-1"></i> 퀴즈 즉시 저장 및 반영
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-slate-900/95 border border-slate-700 rounded-2xl p-3.5 shadow-xl flex-1 overflow-y-auto max-h-[240px]">
+                <div class="flex items-center justify-between mb-2">
+                    <h4 class="text-xs font-black text-emerald-400"><i class="fa-solid fa-list-check mr-1.5"></i>이번 라운드 팀별 퀴즈 도전 내역</h4>
+                    <span class="text-[10px] text-slate-400">단답형 오답 시 정답 정정 가능</span>
+                </div>
+                <div id="admin-round-submissions" class="space-y-2"></div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- 3. 참가자 화면 (Player Screen - 전투 중 내 함선 숨김으로 직관적 포격!) -->
+    <!-- ===================================================================== -->
+    <main id="screen-player" class="hidden w-full max-w-6xl mx-auto flex-1 flex flex-col gap-3 screen-transition">
+        <div id="player-setup-view" class="grid grid-cols-1 lg:grid-cols-12 gap-4 my-auto">
+            <div class="lg:col-span-7 bg-slate-900/90 border border-sky-500/30 rounded-2xl p-4 shadow-2xl">
+                <div class="flex items-center justify-between mb-2.5">
+                    <h3 class="text-base font-black text-sky-400"><i class="fa-solid fa-ship mr-1.5"></i>우리 팀 함선 배치 (<span id="player-setup-size-label">10×10</span>)</h3>
+                    <span class="text-xs text-slate-400">다른 팀과 함선 위치가 중복될 수 있습니다.</span>
+                </div>
+                <div id="player-setup-grid" class="grid gap-1 bg-slate-950 p-2 rounded-xl border border-slate-700 max-w-md mx-auto" style="grid-template-columns: repeat(10, minmax(0, 1fr));"></div>
+            </div>
+
+            <div class="lg:col-span-5 bg-slate-900/90 border border-amber-500/40 rounded-2xl p-4 shadow-2xl flex flex-col justify-between gap-3">
+                <div>
+                    <h4 class="text-sm font-black text-amber-400 mb-1">함대 편성 통제소</h4>
+                    <p class="text-xs text-slate-400 mb-3">함선을 선택 후 왼쪽 격자를 클릭해 배치하세요. (R키 회전)</p>
+                    <div id="player-ship-selector" class="space-y-2"></div>
+                </div>
+
+                <div class="space-y-2">
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="btn-player-rotate" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-sky-500/40 text-sky-300 text-xs font-bold">
+                            <i class="fa-solid fa-rotate mr-1"></i>회전 (<span id="player-orient-text">가로</span>)
+                        </button>
+                        <button id="btn-player-random" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
+                            <i class="fa-solid fa-shuffle mr-1"></i>자동 배치
+                        </button>
+                    </div>
+                    <button id="btn-player-ready" disabled class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 font-black text-sm shadow-lg transition">
+                        <i class="fa-solid fa-check-double mr-1.5"></i> 배치 완료 및 대기
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="player-battle-view" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 my-auto">
+            <div class="lg:col-span-7 bg-slate-900/90 border border-sky-500/30 rounded-2xl p-4 shadow-2xl">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <h3 class="text-base font-black text-sky-400 flex items-center gap-2">
+                        <i class="fa-solid fa-compass"></i> 작전 해역 레이더
+                    </h3>
+                    <div class="flex items-center gap-3 text-[11px]">
+                        <span class="flex items-center gap-1 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>퀴즈 대기</span>
+                        <span class="flex items-center gap-1 text-orange-400"><i class="fa-solid fa-fire"></i>명중</span>
+                        <span class="flex items-center gap-1 text-sky-300"><i class="fa-solid fa-water"></i>빈 바다</span>
+                    </div>
+                </div>
+
+                <div id="player-battle-grid" class="grid gap-1 bg-slate-950 p-2 rounded-xl border border-slate-700 max-w-md mx-auto" style="grid-template-columns: repeat(10, minmax(0, 1fr));"></div>
+            </div>
+
+            <div class="lg:col-span-5 flex flex-col gap-3">
+                <div id="player-action-card" class="bg-slate-900/90 border-2 border-emerald-500/50 rounded-2xl p-4 shadow-xl">
+                    <div class="flex items-center justify-between mb-1">
+                        <span id="player-turn-badge" class="text-xs font-black px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">퀴즈 도전 가능</span>
+                        <span id="player-team-badge" class="text-xs font-bold text-slate-300">1팀</span>
+                    </div>
+                    <h4 id="player-instruction-title" class="text-base font-black text-white mt-1">격자 한 칸을 선택해 퀴즈에 도전하세요!</h4>
+                    <p id="player-instruction-desc" class="text-xs text-slate-400 mt-1">
+                        퀴즈를 맞히면 해당 칸에 포탄을 발사합니다. (우리 팀 함선은 아군 포격에 맞지 않으니 자유롭게 좌표를 노리세요!)
+                    </p>
+                </div>
+
+                <div class="bg-slate-900/90 border border-slate-700 rounded-2xl p-3.5 shadow-xl">
+                    <h4 class="text-xs font-black text-sky-400 mb-2"><i class="fa-solid fa-shield-halved mr-1"></i>우리 함대 생존 현황 (격자에서는 숨김 처리됨)</h4>
+                    <div id="player-my-ships-status" class="grid grid-cols-5 gap-1.5 text-center text-[11px] mb-3"></div>
+                    <h4 class="text-xs font-black text-slate-400 mb-1.5"><i class="fa-solid fa-ranking-star mr-1"></i>참가 팀 전황 요약</h4>
+                    <div id="player-all-teams-status" class="grid grid-cols-2 gap-1.5 text-xs"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- 참가자 퀴즈 팝업 모달 (격자 칸 클릭 시 화면 중앙 팝업으로 표시) -->
+    <!-- ===================================================================== -->
+    <div id="player-quiz-modal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md hidden items-center justify-center z-50 p-4">
+        <div id="player-quiz-box" class="bg-slate-900 border-2 border-amber-400 rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-[0_0_50px_rgba(251,191,36,0.3)] quiz-open-anim">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-3.5">
+                <span class="text-sm font-black text-amber-400">
+                    <i class="fa-solid fa-circle-question mr-1.5"></i>좌표 <span id="pq-coord" class="font-radar text-base">A1</span> 퀴즈 도전
+                </span>
+                <span id="pq-type" class="text-xs px-2.5 py-0.5 rounded-lg bg-slate-800 text-sky-300 font-bold">4지선다</span>
+            </div>
+
+            <p id="pq-question" class="text-base sm:text-lg font-bold text-white mb-4 leading-relaxed"></p>
+
+            <div id="pq-mcq-area" class="hidden space-y-2.5"></div>
+
+            <div id="pq-ox-area" class="hidden grid grid-cols-2 gap-3">
+                <button type="button" data-ox="O" class="pq-ox-btn py-4 rounded-2xl bg-sky-950 hover:bg-sky-800 border-2 border-sky-500 text-sky-300 font-black text-3xl transition">O</button>
+                <button type="button" data-ox="X" class="pq-ox-btn py-4 rounded-2xl bg-rose-950 hover:bg-rose-800 border-2 border-rose-500 text-rose-300 font-black text-3xl transition">X</button>
+            </div>
+
+            <div id="pq-short-area" class="hidden space-y-2.5">
+                <input type="text" id="pq-short-input" placeholder="정답을 입력하세요..." class="w-full bg-slate-950 border border-slate-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400 outline-none">
+                <button id="btn-pq-short-submit" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm shadow-lg transition">
+                    정답 제출하기
+                </button>
+            </div>
+
+            <button id="btn-pq-cancel" class="w-full mt-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-xs font-bold text-slate-300 hover:text-white transition">
+                다른 칸 선택하기 (닫기)
+            </button>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 최종 순위 시상식 모달 (게임 종료 시 표시) -->
+    <!-- ===================================================================== -->
+    <div id="gameover-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md hidden items-center justify-center z-50 p-4">
+        <div class="bg-slate-900 border-2 border-amber-400 rounded-3xl p-6 sm:p-8 max-w-lg w-full text-center shadow-[0_0_60px_rgba(251,191,36,0.35)] screen-transition">
+            <div class="w-16 h-16 mx-auto mb-3 rounded-full bg-amber-500/20 border-2 border-amber-400 flex items-center justify-center text-amber-400 text-3xl">
+                <i class="fa-solid fa-trophy"></i>
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white mb-1">해전 최종 결과 발표</h2>
+            <p class="text-xs text-slate-400 mb-5">전함 위치가 끝까지 살아남은 순서대로 최종 순위가 결정되었습니다.</p>
+
+            <div id="final-rankings-list" class="space-y-2.5 mb-6 text-left"></div>
+
+            <button id="btn-modal-close-lobby" class="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-sm shadow-lg transition">
+                로비 화면으로 돌아가기
+            </button>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- JavaScript 로직 (Firebase Firestore 실시간 동기화 + Web Audio 효과음) -->
+    <!-- ===================================================================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // =========================================================================
+        // 1. Firebase 초기화 & 인증 헬퍼 (모든 접속 환경에서 동일 경로 공유)
+        // =========================================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyCSz-FJlF3X5XOFQr8MJug-YSbEU5h3Mx8",
+            authDomain: "quizgame-b8b8b.firebaseapp.com",
+            projectId: "quizgame-b8b8b",
+            storageBucket: "quizgame-b8b8b.firebasestorage.app",
+            messagingSenderId: "40820837375",
+            appId: "1:40820837375:web:13e0be0b070df7389d75ca",
+            measurementId: "G-N4QL1G70CN"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        let currentUser = null;
+
+        async function ensureAuth() {
+            if (currentUser) return currentUser;
+            try {
+                const cred = await signInAnonymously(auth);
+                currentUser = cred.user;
+            } catch (err) {
+                console.warn("Firebase Auth fallback (비인증 모드 진행):", err.message);
+            }
+            return currentUser;
+        }
+
+        function getRoomDocRef(code) {
+            return doc(db, 'quiz_rooms', code.trim().toUpperCase());
+        }
+
+        // =========================================================================
+        // 2. 상수 & 상태 관리
+        // =========================================================================
+        const TEAM_THEMES = {
+            '1': { name: '1팀 (레드)', short: '1팀', badgeBg: 'bg-rose-500', text: 'text-rose-400', border: 'border-rose-500', softBg: 'bg-rose-950/50', hex: '#f43f5e' },
+            '2': { name: '2팀 (블루)', short: '2팀', badgeBg: 'bg-sky-500', text: 'text-sky-400', border: 'border-sky-500', softBg: 'bg-sky-950/50', hex: '#38bdf8' },
+            '3': { name: '3팀 (그린)', short: '3팀', badgeBg: 'bg-emerald-500', text: 'text-emerald-400', border: 'border-emerald-500', softBg: 'bg-emerald-950/50', hex: '#10b981' },
+            '4': { name: '4팀 (퍼플)', short: '4팀', badgeBg: 'bg-purple-500', text: 'text-purple-400', border: 'border-purple-500', softBg: 'bg-purple-950/50', hex: '#a855f7' }
+        };
+
+        const ROW_LABELS = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O'];
+
+        const BASE_SHIPS = [
+            { id: 'carrier', name: '항공모함', size: 5, icon: 'fa-jet-fighter' },
+            { id: 'battleship', name: '전함', size: 4, icon: 'fa-ship' },
+            { id: 'cruiser', name: '순양함', size: 3, icon: 'fa-anchor' },
+            { id: 'submarine', name: '잠수함', size: 3, icon: 'fa-water' },
+            { id: 'destroyer', name: '구축함', size: 2, icon: 'fa-compass' }
+        ];
+
+        const SAMPLE_QUIZZES = [
+            { type: 'OX', question: '지구에서 가장 큰 바다는 태평양이다.', answer: 'O' },
+            { type: 'MCQ', question: '빛의 삼원색에 해당하지 않는 색은?', options: ['빨강(Red)', '초록(Green)', '파랑(Blue)', '노랑(Yellow)'], answer: '3' },
+            { type: 'SHORT', question: '대한민국의 수도는 어디인가요?', answer: '서울' },
+            { type: 'OX', question: '문어는 심장이 3개이다.', answer: 'O' },
+            { type: 'MCQ', question: '태양계에서 가장 큰 행성은 무엇인가요?', options: ['지구', '화성', '목성', '토성'], answer: '2' },
+            { type: 'SHORT', question: '훈민정음을 창제한 조선의 왕은?', answer: '세종대왕' },
+            { type: 'OX', question: '바닷물이 짠 이유는 주로 염화나트륨 때문이다.', answer: 'O' },
+            { type: 'MCQ', question: '1시간은 몇 초인가요?', options: ['60초', '600초', '3600초', '7200초'], answer: '2' },
+            { type: 'SHORT', question: '물의 화학식은 무엇인가요?', answer: 'H2O' },
+            { type: 'OX', question: '북극곰은 남극에도 야생으로 서식한다.', answer: 'X' }
+        ];
+
+        const session = {
+            roomCode: null,
+            role: null, // 'ADMIN' | 'DISPLAY' | 'PLAYER'
+            teamId: null,
+            unsubscribe: null,
+            lastRevealedRound: 0,
+            lastBannerRound: 0
+        };
+
+        let roomState = null;
+
+        const adminState = {
+            selectedCoord: '0_0',
+            selectedQType: 'MCQ'
+        };
+
+        const setupState = {
+            selectedShipId: 'carrier',
+            orientation: 'H',
+            placedShips: {},
+            hoverAnchor: null
+        };
+
+        const playerBattleState = {
+            activeQuizCoord: null
+        };
+
+        // =========================================================================
+        // 3. Web Audio 효과음 엔진
+        // =========================================================================
+        const SoundFX = {
+            enabled: true,
+            ctx: null,
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            },
+            playTone(freq, type, duration, vol = 0.15, slideFreq = null) {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                if (slideFreq) {
+                    osc.frequency.exponentialRampToValueAtTime(slideFreq, this.ctx.currentTime + duration);
+                }
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            },
+            click() { this.playTone(620, 'sine', 0.08, 0.1); },
+            correct() {
+                this.playTone(523.25, 'triangle', 0.12, 0.18);
+                setTimeout(() => this.playTone(659.25, 'triangle', 0.12, 0.18), 90);
+                setTimeout(() => this.playTone(783.99, 'triangle', 0.22, 0.2), 180);
+            },
+            wrong() {
+                this.playTone(220, 'sawtooth', 0.18, 0.16, 150);
+                setTimeout(() => this.playTone(165, 'sawtooth', 0.28, 0.16, 110), 150);
+            },
+            fire() { this.playTone(440, 'sawtooth', 0.35, 0.2, 110); },
+            hit() { this.playTone(130, 'square', 0.45, 0.25, 42); },
+            miss() { this.playTone(300, 'sine', 0.25, 0.15, 580); }
+        };
+
+        // =========================================================================
+        // 4. 유틸리티 함수
+        // =========================================================================
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 4; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        function getBoardRows() {
+            return Math.min(15, Math.max(2, Number(roomState?.rows || 10)));
+        }
+
+        function getBoardCols() {
+            return Math.min(15, Math.max(2, Number(roomState?.cols || 10)));
+        }
+
+        function coordToLabel(coord) {
+            const [r, c] = coord.split('_').map(Number);
+            return `${ROW_LABELS[r] || (r + 1)}${c + 1}`;
+        }
+
+        function getActiveShipsConfig() {
+            const rows = getBoardRows();
+            const cols = getBoardCols();
+            const maxDim = Math.max(rows, cols);
+            const totalCells = rows * cols;
+            let ships = BASE_SHIPS.filter(s => s.size <= maxDim);
+            if (ships.length === 0) {
+                ships = [{ id: 'patrol', name: '초계정', size: 1, icon: 'fa-compass' }];
+            }
+            const maxShipCells = Math.max(1, Math.floor(totalCells * 0.45));
+            const chosen = [];
+            let sum = 0;
+            for (const s of ships) {
+                if (sum + s.size <= maxShipCells || chosen.length === 0) {
+                    chosen.push(s);
+                    sum += s.size;
+                }
+            }
+            return chosen;
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const colors = {
+                info: 'bg-slate-900/95 border-sky-500 text-sky-200',
+                success: 'bg-emerald-950/95 border-emerald-400 text-emerald-200',
+                error: 'bg-rose-950/95 border-rose-500 text-rose-200',
+                warning: 'bg-amber-950/95 border-amber-400 text-amber-200'
+            };
+            const el = document.createElement('div');
+            el.className = `px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-bold shadow-2xl backdrop-blur-md transition-all duration-300 text-center ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translateY(-8px)';
+                setTimeout(() => el.remove(), 300);
+            }, 3000);
+        }
+
+        function triggerRoundBanner(title, sub) {
+            const overlay = document.getElementById('round-overlay');
+            const titleEl = document.getElementById('round-overlay-title');
+            const subEl = document.getElementById('round-overlay-sub');
+            if (!overlay || !titleEl || !subEl) return;
+            titleEl.textContent = title;
+            subEl.textContent = sub;
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+            setTimeout(() => {
+                overlay.classList.add('hidden');
+                overlay.classList.remove('flex');
+            }, 1900);
+        }
+
+        function animateProjectile(teamId, targetCoord, isHit) {
+            const turretEl = document.getElementById(`display-turret-${teamId}`);
+            const targetCell = document.getElementById(`display-cell-${targetCoord}`);
+            if (!targetCell) return;
+
+            const targetRect = targetCell.getBoundingClientRect();
+            const endX = targetRect.left + targetRect.width / 2;
+            const endY = targetRect.top + targetRect.height / 2;
+
+            let startX = window.innerWidth / 2;
+            let startY = window.innerHeight - 60;
+            if (turretEl) {
+                const startRect = turretEl.getBoundingClientRect();
+                startX = startRect.left + startRect.width / 2;
+                startY = startRect.top + startRect.height / 2;
+            }
+
+            const proj = document.createElement('div');
+            proj.className = 'projectile';
+            proj.style.left = `${startX - 10}px`;
+            proj.style.top = `${startY - 10}px`;
+            document.body.appendChild(proj);
+
+            SoundFX.fire();
+
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    proj.style.transform = `translate(${endX - startX}px, ${endY - startY}px) scale(1.25)`;
+                });
+            });
+
+            setTimeout(() => {
+                proj.remove();
+                const wave = document.createElement('div');
+                wave.className = 'impact-shockwave';
+                wave.style.left = `${endX}px`;
+                wave.style.top = `${endY}px`;
+                document.body.appendChild(wave);
+                setTimeout(() => wave.remove(), 650);
+
+                if (isHit) SoundFX.hit();
+                else SoundFX.miss();
+            }, 850);
+        }
+
+        // =========================================================================
+        // 5. 화면 전환 & 방 구독/퇴장
+        // =========================================================================
+        function switchScreen(screenId) {
+            ['screen-lobby', 'screen-display', 'screen-admin', 'screen-player'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.add('hidden');
+            });
+            const target = document.getElementById(screenId);
+            if (target) target.classList.remove('hidden');
+
+            const headerInfo = document.getElementById('header-room-info');
+            const leaveBtn = document.getElementById('btn-leave-room');
+            const openAdminTabBtn = document.getElementById('btn-open-admin-tab');
+
+            if (screenId === 'screen-lobby') {
+                headerInfo.classList.add('hidden');
+                leaveBtn.classList.add('hidden');
+                openAdminTabBtn.classList.add('hidden');
+                document.getElementById('header-role-badge').textContent = '실시간 멀티플레이어 전술 퀴즈 해전';
+            } else {
+                headerInfo.classList.remove('hidden');
+                leaveBtn.classList.remove('hidden');
+                if (session.role === 'DISPLAY') {
+                    openAdminTabBtn.classList.remove('hidden');
+                } else {
+                    openAdminTabBtn.classList.add('hidden');
+                }
+            }
+        }
+
+        function subscribeToRoom(code) {
+            if (session.unsubscribe) {
+                session.unsubscribe();
+                session.unsubscribe = null;
+            }
+            const ref = getRoomDocRef(code);
+            session.unsubscribe = onSnapshot(ref, (snap) => {
+                if (!snap.exists()) {
+                    showToast('존재하지 않거나 종료된 방입니다.', 'error');
+                    leaveRoom();
+                    return;
+                }
+                const prevState = roomState;
+                roomState = snap.data();
+                onRoomStateUpdated(prevState, roomState);
+            }, (err) => {
+                console.error("Firestore snapshot error:", err);
+                showToast('실시간 동기화 중 오류가 발생했습니다.', 'error');
+            });
+        }
+
+        function leaveRoom() {
+            if (session.unsubscribe) {
+                session.unsubscribe();
+                session.unsubscribe = null;
+            }
+            session.roomCode = null;
+            session.role = null;
+            session.teamId = null;
+            session.lastRevealedRound = 0;
+            session.lastBannerRound = 0;
+            roomState = null;
+            setupState.placedShips = {};
+            switchScreen('screen-lobby');
+        }
+
+        function onRoomStateUpdated(prev, curr) {
+            const gameTitle = curr.gameTitle || '공동체 퀴즈 게임';
+            document.getElementById('header-game-title').textContent = gameTitle;
+            document.getElementById('lobby-custom-title').textContent = gameTitle;
+            document.getElementById('display-room-code').textContent = curr.code || session.roomCode;
+
+            const roundText = curr.phase === 'SETUP' ? '준비 중' : (curr.phase === 'ENDED' ? '작전 종료' : `ROUND ${curr.round}`);
+            document.getElementById('display-round').textContent = roundText;
+
+            // 라운드 시작/전환 배너 트리거
+            if (curr.phase === 'BATTLE' && curr.round > 0 && session.lastBannerRound !== curr.round) {
+                session.lastBannerRound = curr.round;
+                triggerRoundBanner(`ROUND ${curr.round}`, '격자 한 칸을 선택해 퀴즈에 도전하세요!');
+            }
+
+            // 진행화면에서 라운드 결과 공개 시 포탄 애니메이션 재생
+            if (session.role === 'DISPLAY' && curr.roundRevealed && curr.round > 0 && session.lastRevealedRound !== curr.round) {
+                session.lastRevealedRound = curr.round;
+                const roundActions = curr.roundActions?.[String(curr.round)] || {};
+                const actionsList = Object.values(roundActions).filter(a => a.correct && a.coord);
+                actionsList.forEach((act, idx) => {
+                    setTimeout(() => {
+                        const cellInfo = curr.solvedCells?.[act.coord];
+                        const isHit = cellInfo && Array.isArray(cellInfo.hitTeams) && cellInfo.hitTeams.length > 0;
+                        animateProjectile(act.teamId, act.coord, isHit);
+                    }, idx * 420);
+                });
+            }
+
+            if (session.role === 'ADMIN') {
+                renderAdminScreen();
+            } else if (session.role === 'DISPLAY') {
+                renderDisplayScreen();
+            } else if (session.role === 'PLAYER') {
+                renderPlayerScreen();
+            }
+
+            // 게임 종료 모달 처리
+            if (curr.phase === 'ENDED') {
+                renderGameOverModal();
+            } else {
+                const goModal = document.getElementById('gameover-modal');
+                goModal.classList.add('hidden');
+                goModal.classList.remove('flex');
+            }
+        }
+
+        // =========================================================================
+        // 6. 시작화면 드래그/클릭 히든 관리자 진입 제스처 및 모달 이벤트
+        // =========================================================================
+        const startBtn = document.getElementById('btn-open-join-modal');
+        const joinModal = document.getElementById('join-room-modal');
+        const adminEntryModal = document.getElementById('admin-entry-modal');
+
+        let isDraggingStartBtn = false;
+        let dragStartY = 0;
+        let dragDeltaY = 0;
+        let triggeredAdminByDrag = false;
+
+        if (startBtn) {
+            startBtn.addEventListener('pointerdown', (e) => {
+                SoundFX.init();
+                isDraggingStartBtn = true;
+                triggeredAdminByDrag = false;
+                dragStartY = e.clientY;
+                dragDeltaY = 0;
+                startBtn.style.transition = 'none';
+                try { startBtn.setPointerCapture(e.pointerId); } catch (_) {}
+            });
+
+            startBtn.addEventListener('pointermove', (e) => {
+                if (!isDraggingStartBtn) return;
+                dragDeltaY = Math.max(0, e.clientY - dragStartY);
+                const visualOffset = Math.min(dragDeltaY, 90);
+                startBtn.style.transform = `translateY(${visualOffset}px) scale(${1 - visualOffset * 0.0008})`;
+
+                if (dragDeltaY >= 45 && !triggeredAdminByDrag) {
+                    triggeredAdminByDrag = true;
+                    isDraggingStartBtn = false;
+                    startBtn.style.transition = 'transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)';
+                    startBtn.style.transform = 'translateY(0px) scale(1)';
+                    SoundFX.correct();
+                    if (joinModal) {
+                        joinModal.classList.add('hidden');
+                        joinModal.classList.remove('flex');
+                    }
+                    if (adminEntryModal) {
+                        adminEntryModal.classList.remove('hidden');
+                        adminEntryModal.classList.add('flex');
+                    }
+                }
+            });
+
+            const finishStartBtnGesture = (e) => {
+                if (!isDraggingStartBtn) return;
+                isDraggingStartBtn = false;
+                startBtn.style.transition = 'transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)';
+                startBtn.style.transform = 'translateY(0px) scale(1)';
+                try { startBtn.releasePointerCapture(e.pointerId); } catch (_) {}
+
+                if (!triggeredAdminByDrag && dragDeltaY < 15) {
+                    SoundFX.click();
+                    if (joinModal) {
+                        joinModal.classList.remove('hidden');
+                        joinModal.classList.add('flex');
+                    }
+                }
+            };
+
+            startBtn.addEventListener('pointerup', finishStartBtnGesture);
+            startBtn.addEventListener('pointercancel', finishStartBtnGesture);
+        }
+
+        document.getElementById('btn-close-join-modal').addEventListener('click', () => {
+            joinModal.classList.add('hidden');
+            joinModal.classList.remove('flex');
+        });
+
+        document.getElementById('btn-close-admin-modal').addEventListener('click', () => {
+            adminEntryModal.classList.add('hidden');
+            adminEntryModal.classList.remove('flex');
+        });
+
+        // 입장 모달: 역할 선택 시 팀 이름 입력창 토글
+        document.getElementById('lobby-role-select').addEventListener('change', (e) => {
+            const nameWrap = document.getElementById('join-team-name-wrapper');
+            if (e.target.value === 'DISPLAY') {
+                nameWrap.classList.add('hidden');
+            } else {
+                nameWrap.classList.remove('hidden');
+            }
+        });
+
+        // 입장 모달: 방 코드 4자리 입력 시 해당 방의 제목 & 팀 수 미리보기
+        document.getElementById('lobby-room-code').addEventListener('input', async (e) => {
+            const code = e.target.value.trim().toUpperCase();
+            const previewEl = document.getElementById('join-room-preview-title');
+            const roleSelect = document.getElementById('lobby-role-select');
+            if (code.length === 4) {
+                try {
+                    await ensureAuth();
+                    const snap = await getDoc(getRoomDocRef(code));
+                    if (snap.exists()) {
+                        const data = snap.data();
+                        previewEl.textContent = `✓ 방 확인됨: ${data.gameTitle || '공동체 퀴즈 게임'} (${data.teamCount || 2}팀 대전)`;
+                        previewEl.classList.remove('hidden');
+                        const tCount = Number(data.teamCount || 2);
+                        Array.from(roleSelect.options).forEach(opt => {
+                            if (opt.value !== 'DISPLAY') {
+                                opt.disabled = Number(opt.value) > tCount;
+                            }
+                        });
+                    } else {
+                        previewEl.textContent = '⚠ 해당 코드의 방을 찾을 수 없습니다.';
+                        previewEl.classList.remove('hidden');
+                    }
+                } catch (_) {}
+            } else {
+                previewEl.classList.add('hidden');
+            }
+        });
+
+        // 관리자: 새 방 생성
+        document.getElementById('btn-create-room').addEventListener('click', async () => {
+            const btn = document.getElementById('btn-create-room');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>방 생성 중...';
+            try {
+                await ensureAuth();
+                const code = generateRoomCode();
+                const initialTeams = {};
+                for (let i = 1; i <= 2; i++) {
+                    const id = String(i);
+                    initialTeams[id] = {
+                        id,
+                        name: TEAM_THEMES[id].name,
+                        ready: false,
+                        ships: [],
+                        eliminated: false,
+                        eliminatedOrder: null
+                    };
+                }
+                const newRoom = {
+                    code,
+                    gameTitle: '공동체 퀴즈 게임',
+                    teamCount: 2,
+                    rows: 10,
+                    cols: 10,
+                    phase: 'SETUP',
+                    round: 0,
+                    roundRevealed: false,
+                    quizzes: {},
+                    teams: initialTeams,
+                    solvedCells: {},
+                    roundActions: {},
+                    createdAt: Date.now()
+                };
+                await setDoc(getRoomDocRef(code), newRoom);
+
+                session.roomCode = code;
+                session.role = 'ADMIN';
+                session.teamId = null;
+
+                adminEntryModal.classList.add('hidden');
+                adminEntryModal.classList.remove('flex');
+                document.getElementById('header-role-badge').textContent = '관리자 콘솔 (전지적 시점 & 게임 통제)';
+                switchScreen('screen-admin');
+                subscribeToRoom(code);
+                SoundFX.correct();
+                showToast(`새 방 [${code}]이 개설되었습니다!`, 'success');
+            } catch (err) {
+                console.error("Create room failed:", err);
+                showToast('방 생성에 실패했습니다. 네트워크 또는 Firebase 설정을 확인해 주세요.', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-plus-circle mr-1.5"></i>새 방 생성 및 관리자 화면 열기';
+            }
+        });
+
+        // 관리자: 기존 방 코드 재접속
+        document.getElementById('btn-join-admin').addEventListener('click', async () => {
+            const code = document.getElementById('admin-room-code').value.trim().toUpperCase();
+            if (code.length !== 4) {
+                showToast('4자리 방 코드를 입력하세요.', 'warning');
+                return;
+            }
+            try {
+                await ensureAuth();
+                const snap = await getDoc(getRoomDocRef(code));
+                if (!snap.exists()) {
+                    showToast('존재하지 않는 방 코드입니다.', 'error');
+                    return;
+                }
+                session.roomCode = code;
+                session.role = 'ADMIN';
+                session.teamId = null;
+
+                adminEntryModal.classList.add('hidden');
+                adminEntryModal.classList.remove('flex');
+                document.getElementById('header-role-badge').textContent = '관리자 콘솔 (전지적 시점 & 게임 통제)';
+                switchScreen('screen-admin');
+                subscribeToRoom(code);
+                SoundFX.correct();
+                showToast(`방 [${code}] 관리자 화면에 접속했습니다.`, 'success');
+            } catch (err) {
+                showToast('접속 중 오류가 발생했습니다.', 'error');
+            }
+        });
+
+        // 참가자 & 진행화면(관전모드) 통합 입장
+        document.getElementById('btn-join-room').addEventListener('click', async () => {
+            const code = document.getElementById('lobby-room-code').value.trim().toUpperCase();
+            const roleVal = document.getElementById('lobby-role-select').value;
+            const customName = document.getElementById('lobby-team-name').value.trim();
+
+            if (code.length !== 4) {
+                showToast('4자리 방 코드를 입력하세요.', 'warning');
+                return;
+            }
+
+            try {
+                await ensureAuth();
+                const ref = getRoomDocRef(code);
+                const snap = await getDoc(ref);
+                if (!snap.exists()) {
+                    showToast('해당 방 코드를 찾을 수 없습니다.', 'error');
+                    return;
+                }
+                const data = snap.data();
+
+                if (roleVal === 'DISPLAY') {
+                    session.roomCode = code;
+                    session.role = 'DISPLAY';
+                    session.teamId = null;
+
+                    joinModal.classList.add('hidden');
+                    joinModal.classList.remove('flex');
+                    document.getElementById('header-role-badge').textContent = '공용 진행화면 (전체 전황 스크린)';
+                    switchScreen('screen-display');
+                    subscribeToRoom(code);
+                    SoundFX.correct();
+                    showToast(`방 [${code}] 공용 진행화면에 연결되었습니다.`, 'success');
+                } else {
+                    const teamCount = Number(data.teamCount || 2);
+                    if (Number(roleVal) > teamCount) {
+                        showToast(`이 방은 ${teamCount}팀 대전으로 설정되어 있습니다.`, 'warning');
+                        return;
+                    }
+                    const teams = JSON.parse(JSON.stringify(data.teams || {}));
+                    if (!teams[roleVal]) {
+                        teams[roleVal] = {
+                            id: roleVal,
+                            name: customName || TEAM_THEMES[roleVal].name,
+                            ready: false,
+                            ships: [],
+                            eliminated: false,
+                            eliminatedOrder: null
+                        };
+                    } else if (customName) {
+                        teams[roleVal].name = customName;
+                    }
+                    await updateDoc(ref, { teams });
+
+                    session.roomCode = code;
+                    session.role = 'PLAYER';
+                    session.teamId = roleVal;
+                    setupState.placedShips = {};
+
+                    joinModal.classList.add('hidden');
+                    joinModal.classList.remove('flex');
+                    document.getElementById('header-role-badge').textContent = `${teams[roleVal].name} 작전 통제실`;
+                    switchScreen('screen-player');
+                    subscribeToRoom(code);
+                    SoundFX.correct();
+                    showToast(`${teams[roleVal].name}으로 입장했습니다!`, 'success');
+                }
+            } catch (err) {
+                console.error("Join room failed:", err);
+                showToast('입장 처리 중 오류가 발생했습니다.', 'error');
+            }
+        });
+
+        // URL 쿼리 파라미터(?room=XXXX&role=ADMIN) 자동 접속 지원
+        window.addEventListener('DOMContentLoaded', async () => {
+            const params = new URLSearchParams(window.location.search);
+            const qRoom = (params.get('room') || '').toUpperCase();
+            const qRole = (params.get('role') || '').toUpperCase();
+            if (qRoom.length === 4 && qRole === 'ADMIN') {
+                await ensureAuth();
+                const snap = await getDoc(getRoomDocRef(qRoom));
+                if (snap.exists()) {
+                    session.roomCode = qRoom;
+                    session.role = 'ADMIN';
+                    document.getElementById('header-role-badge').textContent = '관리자 콘솔 (전지적 시점 & 게임 통제)';
+                    switchScreen('screen-admin');
+                    subscribeToRoom(qRoom);
+                }
+            }
+        });
+
+        // 상단 공통 버튼 이벤트
+        document.getElementById('btn-copy-code').addEventListener('click', () => {
+            if (!session.roomCode) return;
+            const temp = document.createElement('input');
+            temp.value = session.roomCode;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            temp.remove();
+            showToast(`방 코드 [${session.roomCode}]가 복사되었습니다.`, 'success');
+        });
+
+        document.getElementById('btn-open-admin-tab').addEventListener('click', () => {
+            if (!session.roomCode) return;
+            const url = `${window.location.pathname}?room=${session.roomCode}&role=ADMIN`;
+            window.open(url, '_blank');
+        });
+
+        document.getElementById('btn-sound').addEventListener('click', () => {
+            SoundFX.enabled = !SoundFX.enabled;
+            const icon = document.getElementById('sound-icon');
+            icon.className = SoundFX.enabled ? 'fa-solid fa-volume-high' : 'fa-solid fa-volume-xmark text-slate-500';
+            showToast(SoundFX.enabled ? '효과음이 켜졌습니다.' : '효과음이 꺼졌습니다.', 'info');
+        });
+
+        document.getElementById('btn-leave-room').addEventListener('click', () => {
+            leaveRoom();
+            showToast('로비 화면으로 돌아왔습니다.', 'info');
+        });
+
+        document.getElementById('btn-modal-close-lobby').addEventListener('click', () => {
+            document.getElementById('gameover-modal').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.remove('flex');
+            leaveRoom();
+        });
+
+        // =========================================================================
+        // 7. 관리자 화면 렌더링 & 이벤트
+        // =========================================================================
+        function renderAdminScreen() {
+            if (!roomState) return;
+            const rows = getBoardRows();
+            const cols = getBoardCols();
+            const teamCount = Number(roomState.teamCount || 2);
+
+            document.getElementById('admin-grid-size-label').textContent = `${rows}×${cols}`;
+            const titleInput = document.getElementById('admin-title-input');
+            if (document.activeElement !== titleInput) {
+                titleInput.value = roomState.gameTitle || '공동체 퀴즈 게임';
+            }
+            document.getElementById('admin-team-count-select').value = String(teamCount);
+            if (document.activeElement !== document.getElementById('admin-rows-input')) {
+                document.getElementById('admin-rows-input').value = rows;
+            }
+            if (document.activeElement !== document.getElementById('admin-cols-input')) {
+                document.getElementById('admin-cols-input').value = cols;
+            }
+
+            // 상태 배지 및 컨트롤 전환
+            const statusPill = document.getElementById('admin-status-pill');
+            const setupControls = document.getElementById('admin-setup-controls');
+            const battleControls = document.getElementById('admin-battle-controls');
+
+            if (roomState.phase === 'SETUP') {
+                statusPill.textContent = '작전 준비 중';
+                statusPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300';
+                setupControls.classList.remove('hidden');
+                battleControls.classList.add('hidden');
+            } else {
+                statusPill.textContent = roomState.phase === 'ENDED' ? '게임 종료됨' : `ROUND ${roomState.round} 진행 중`;
+                statusPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300';
+                setupControls.classList.add('hidden');
+                battleControls.classList.remove('hidden');
+                battleControls.classList.add('grid');
+
+                const btnReveal = document.getElementById('btn-admin-reveal');
+                const btnNext = document.getElementById('btn-admin-next-round');
+                btnReveal.disabled = !!roomState.roundRevealed || roomState.phase === 'ENDED';
+                btnNext.disabled = !roomState.roundRevealed || roomState.phase === 'ENDED';
+            }
+
+            // 전지적 레이더 그리드 렌더링
+            const grid = document.getElementById('admin-omniscient-grid');
+            grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+            grid.innerHTML = '';
+
+            // 팀별 함선 위치 맵핑
+            const shipOwnersAt = {};
+            for (let t = 1; t <= teamCount; t++) {
+                const tid = String(t);
+                const teamObj = roomState.teams?.[tid];
+                if (teamObj && Array.isArray(teamObj.ships)) {
+                    teamObj.ships.forEach(s => {
+                        (s.coords || []).forEach(c => {
+                            if (!shipOwnersAt[c]) shipOwnersAt[c] = [];
+                            shipOwnersAt[c].push(tid);
+                        });
+                    });
+                }
+            }
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const coord = `${r}_${c}`;
+                    const cell = document.createElement('div');
+                    const isSelected = adminState.selectedCoord === coord;
+                    const hasQuiz = !!roomState.quizzes?.[coord];
+                    const solved = roomState.solvedCells?.[coord];
+                    const owners = shipOwnersAt[coord] || [];
+
+                    cell.className = `cell ocean-cell ${hasQuiz ? 'has-quiz-dot' : ''} ${isSelected ? 'ring-2 ring-purple-400 bg-purple-950/60' : ''}`;
+                    if (solved) {
+                        if (solved.hitTeams && solved.hitTeams.length > 0) {
+                            cell.classList.add('hit-fire');
+                        } else {
+                            cell.classList.add('miss-splash');
+                        }
+                    }
+
+                    const labelSpan = document.createElement('span');
+                    labelSpan.className = 'text-[9px] text-slate-400 font-radar leading-none';
+                    labelSpan.textContent = coordToLabel(coord);
+                    cell.appendChild(labelSpan);
+
+                    if (owners.length > 0) {
+                        const dotsWrap = document.createElement('div');
+                        dotsWrap.className = 'flex flex-wrap justify-center gap-0.5 mt-0.5';
+                        owners.forEach(tid => {
+                            const dot = document.createElement('span');
+                            dot.className = `w-2 h-2 rounded-full ${TEAM_THEMES[tid].badgeBg}`;
+                            dot.title = `${tid}팀 함선 배치됨`;
+                            dotsWrap.appendChild(dot);
+                        });
+                        cell.appendChild(dotsWrap);
+                    }
+
+                    if (solved) {
+                        const mark = document.createElement('i');
+                        mark.className = (solved.hitTeams && solved.hitTeams.length > 0)
+                            ? 'fa-solid fa-fire text-orange-400 text-[10px] mt-0.5'
+                            : 'fa-solid fa-water text-sky-400 text-[10px] mt-0.5';
+                        cell.appendChild(mark);
+                    }
+
+                    cell.addEventListener('click', () => {
+                        SoundFX.click();
+                        adminState.selectedCoord = coord;
+                        loadQuizIntoEditor(coord);
+                        renderAdminScreen();
+                    });
+                    grid.appendChild(cell);
+                }
+            }
+
+            // 하단 팀별 배치 요약
+            const summaryEl = document.getElementById('admin-teams-summary');
+            summaryEl.innerHTML = '';
+            for (let t = 1; t <= teamCount; t++) {
+                const tid = String(t);
+                const theme = TEAM_THEMES[tid];
+                const teamObj = roomState.teams?.[tid] || { name: theme.name, ready: false, ships: [] };
+                const totalShipCells = (teamObj.ships || []).reduce((acc, s) => acc + (s.coords?.length || 0), 0);
+                let hitCount = 0;
+                (teamObj.ships || []).forEach(s => {
+                    (s.coords || []).forEach(c => {
+                        if (roomState.solvedCells?.[c]?.hitTeams?.includes(tid)) hitCount++;
+                    });
+                });
+
+                const card = document.createElement('div');
+                card.className = `p-2 rounded-xl border ${theme.border} ${theme.softBg} text-[11px]`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between font-black ${theme.text}">
+                        <span class="truncate">${teamObj.name}</span>
+                        <span>${teamObj.eliminated ? '탈락' : (teamObj.ready ? '배치완료' : '대기중')}</span>
+                    </div>
+                    <div class="text-slate-300 mt-0.5">함선: ${totalShipCells - hitCount}/${totalShipCells}칸 생존</div>
+                `;
+                summaryEl.appendChild(card);
+            }
+
+            // 이번 라운드 팀별 퀴즈 도전 내역 렌더링
+            const subContainer = document.getElementById('admin-round-submissions');
+            subContainer.innerHTML = '';
+            const currentActions = roomState.roundActions?.[String(roomState.round)] || {};
+            const entries = Object.values(currentActions);
+
+            if (entries.length === 0) {
+                subContainer.innerHTML = '<p class="text-[11px] text-slate-500 text-center py-3">아직 제출된 퀴즈 답변이 없습니다.</p>';
+            } else {
+                entries.forEach(act => {
+                    const theme = TEAM_THEMES[act.teamId] || TEAM_THEMES['1'];
+                    const teamName = roomState.teams?.[act.teamId]?.name || theme.name;
+                    const quiz = roomState.quizzes?.[act.coord];
+                    const row = document.createElement('div');
+                    row.className = 'p-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs';
+                    row.innerHTML = `
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5">
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-black text-slate-950 ${theme.badgeBg}">${teamName}</span>
+                                <span class="font-radar text-amber-400 font-bold">${coordToLabel(act.coord)}</span>
+                                <span class="font-bold ${act.correct ? 'text-emerald-400' : 'text-rose-400'}">
+                                    ${act.correct ? '정답 (조준 완료)' : '오답'}
+                                </span>
+                            </div>
+                            <div class="text-[11px] text-slate-400 truncate mt-0.5">제출 답안: <span class="text-white font-bold">${act.userAnswer || '-'}</span></div>
+                        </div>
+                    `;
+                    if (!act.correct && quiz && quiz.type === 'SHORT' && !roomState.roundRevealed) {
+                        const fixBtn = document.createElement('button');
+                        fixBtn.className = 'px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shrink-0 transition';
+                        fixBtn.textContent = '정답으로 정정';
+                        fixBtn.addEventListener('click', () => overrideShortAnswerCorrect(act.teamId));
+                        row.appendChild(fixBtn);
+                    }
+                    subContainer.appendChild(row);
+                });
+            }
+        }
+
+        function loadQuizIntoEditor(coord) {
+            document.getElementById('editor-coord-label').textContent = coordToLabel(coord);
+            const q = roomState?.quizzes?.[coord];
+            const badge = document.getElementById('editor-status-badge');
+
+            if (!q) {
+                badge.textContent = '미등록';
+                badge.className = 'text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-bold';
+                document.getElementById('editor-question').value = '';
+                document.getElementById('editor-opt-0').value = '';
+                document.getElementById('editor-opt-1').value = '';
+                document.getElementById('editor-opt-2').value = '';
+                document.getElementById('editor-opt-3').value = '';
+                document.getElementById('editor-short-ans').value = '';
+                setEditorQType('MCQ');
+                return;
+            }
+
+            badge.textContent = '등록됨';
+            badge.className = 'text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold';
+            setEditorQType(q.type || 'MCQ');
+            document.getElementById('editor-question').value = q.question || '';
+
+            if (q.type === 'MCQ') {
+                const opts = q.options || ['', '', '', ''];
+                for (let i = 0; i < 4; i++) {
+                    document.getElementById(`editor-opt-${i}`).value = opts[i] || '';
+                }
+                document.getElementById('editor-mcq-ans').value = String(q.answer ?? '0');
+            } else if (q.type === 'OX') {
+                document.getElementById('editor-ox-ans').value = q.answer || 'O';
+            } else {
+                document.getElementById('editor-short-ans').value = q.answer || '';
+            }
+        }
+
+        function setEditorQType(qtype) {
+            adminState.selectedQType = qtype;
+            document.querySelectorAll('.qtype-btn').forEach(btn => {
+                if (btn.dataset.qtype === qtype) {
+                    btn.className = 'qtype-btn py-1.5 rounded-lg font-bold border border-sky-500 bg-sky-500/20 text-sky-300';
+                } else {
+                    btn.className = 'qtype-btn py-1.5 rounded-lg font-bold border border-slate-700 bg-slate-800 text-slate-400';
+                }
+            });
+            document.getElementById('editor-mcq-fields').classList.toggle('hidden', qtype !== 'MCQ');
+            document.getElementById('editor-ox-fields').classList.toggle('hidden', qtype !== 'OX');
+            document.getElementById('editor-short-fields').classList.toggle('hidden', qtype !== 'SHORT');
+        }
+
+        document.querySelectorAll('.qtype-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                SoundFX.click();
+                setEditorQType(btn.dataset.qtype);
+            });
+        });
+
+        // 관리자: 게임 제목 저장
+        document.getElementById('btn-admin-save-title').addEventListener('click', async () => {
+            if (!session.roomCode) return;
+            const newTitle = document.getElementById('admin-title-input').value.trim() || '공동체 퀴즈 게임';
+            await updateDoc(getRoomDocRef(session.roomCode), { gameTitle: newTitle });
+            SoundFX.correct();
+            showToast(`게임 제목이 [${newTitle}]으로 저장되었습니다.`, 'success');
+        });
+
+        // 관리자: 참가 팀 수 변경
+        document.getElementById('admin-team-count-select').addEventListener('change', async (e) => {
+            if (!session.roomCode || !roomState) return;
+            const count = Number(e.target.value);
+            const teams = JSON.parse(JSON.stringify(roomState.teams || {}));
+            for (let i = 1; i <= count; i++) {
+                const tid = String(i);
+                if (!teams[tid]) {
+                    teams[tid] = {
+                        id: tid,
+                        name: TEAM_THEMES[tid].name,
+                        ready: false,
+                        ships: [],
+                        eliminated: false,
+                        eliminatedOrder: null
+                    };
+                }
+            }
+            Object.keys(teams).forEach(tid => {
+                if (Number(tid) > count) delete teams[tid];
+            });
+            await updateDoc(getRoomDocRef(session.roomCode), { teamCount: count, teams });
+            SoundFX.click();
+            showToast(`참가 팀 수가 ${count}팀으로 변경되었습니다.`, 'info');
+        });
+
+        // 관리자: 격자 크기(m x n) 변경
+        document.getElementById('btn-admin-resize-grid').addEventListener('click', async () => {
+            if (!session.roomCode || !roomState) return;
+            const newRows = Math.min(15, Math.max(2, Number(document.getElementById('admin-rows-input').value) || 10));
+            const newCols = Math.min(15, Math.max(2, Number(document.getElementById('admin-cols-input').value) || 10));
+
+            const filteredQuizzes = {};
+            Object.entries(roomState.quizzes || {}).forEach(([coord, q]) => {
+                const [r, c] = coord.split('_').map(Number);
+                if (r < newRows && c < newCols) filteredQuizzes[coord] = q;
+            });
+
+            const teams = JSON.parse(JSON.stringify(roomState.teams || {}));
+            Object.values(teams).forEach(t => {
+                const outOfBounds = (t.ships || []).some(s =>
+                    (s.coords || []).some(c => {
+                        const [rr, cc] = c.split('_').map(Number);
+                        return rr >= newRows || cc >= newCols;
+                    })
+                );
+                if (outOfBounds) {
+                    t.ships = [];
+                    t.ready = false;
+                }
+            });
+
+            adminState.selectedCoord = '0_0';
+            await updateDoc(getRoomDocRef(session.roomCode), {
+                rows: newRows,
+                cols: newCols,
+                quizzes: filteredQuizzes,
+                teams
+            });
+            SoundFX.correct();
+            showToast(`격자 크기가 ${newRows}×${newCols}로 적용되었습니다.`, 'success');
+        });
+
+        // 관리자: 퀴즈 저장
+        document.getElementById('btn-save-quiz').addEventListener('click', async () => {
+            if (!session.roomCode || !roomState) return;
+            const coord = adminState.selectedCoord;
+            const qtype = adminState.selectedQType;
+            const question = document.getElementById('editor-question').value.trim();
+
+            if (!question) {
+                showToast('문제 내용을 입력하세요.', 'warning');
+                return;
+            }
+
+            let quizObj = { type: qtype, question };
+            if (qtype === 'MCQ') {
+                const options = [
+                    document.getElementById('editor-opt-0').value.trim() || '보기 1',
+                    document.getElementById('editor-opt-1').value.trim() || '보기 2',
+                    document.getElementById('editor-opt-2').value.trim() || '보기 3',
+                    document.getElementById('editor-opt-3').value.trim() || '보기 4'
+                ];
+                quizObj.options = options;
+                quizObj.answer = document.getElementById('editor-mcq-ans').value;
+            } else if (qtype === 'OX') {
+                quizObj.answer = document.getElementById('editor-ox-ans').value;
+            } else {
+                const ans = document.getElementById('editor-short-ans').value.trim();
+                if (!ans) {
+                    showToast('단답형 정답을 입력하세요.', 'warning');
+                    return;
+                }
+                quizObj.answer = ans;
+            }
+
+            const quizzes = Object.assign({}, roomState.quizzes || {}, { [coord]: quizObj });
+            await updateDoc(getRoomDocRef(session.roomCode), { quizzes });
+            SoundFX.correct();
+            showToast(`좌표 ${coordToLabel(coord)} 퀴즈가 저장되었습니다.`, 'success');
+        });
+
+        // 관리자: 미등록 칸 샘플 문제 일괄 채우기
+        document.getElementById('btn-admin-autofill').addEventListener('click', async () => {
+            if (!session.roomCode || !roomState) return;
+            const rows = getBoardRows();
+            const cols = getBoardCols();
+            const quizzes = Object.assign({}, roomState.quizzes || {});
+            let added = 0;
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const coord = `${r}_${c}`;
+                    if (!quizzes[coord]) {
+                        const sample = SAMPLE_QUIZZES[(r * cols + c) % SAMPLE_QUIZZES.length];
+                        quizzes[coord] = JSON.parse(JSON.stringify(sample));
+                        added++;
+                    }
+                }
+            }
+            await updateDoc(getRoomDocRef(session.roomCode), { quizzes });
+            loadQuizIntoEditor(adminState.selectedCoord);
+            SoundFX.correct();
+            showToast(`미등록 ${added}개 칸에 샘플 퀴즈를 채웠습니다!`, 'success');
+        });
+
+        // 관리자: 라운드 1 전투 개시
+        document.getElementById('btn-admin-start-game').addEventListener('click', async () => {
+            if (!session.roomCode || !roomState) return;
+            const rows = getBoardRows();
+            const cols = getBoardCols();
+            const totalCells = rows * cols;
+            const quizCount = Object.keys(roomState.quizzes || {}).length;
+
+            if (quizCount < totalCells) {
+                showToast(`아직 퀴즈가 등록되지 않은 칸이 있습니다. (${quizCount}/${totalCells}) '샘플 채우기'를 눌러주세요.`, 'warning');
+                return;
+            }
+
+            const teamCount = Number(roomState.teamCount || 2);
+            const teams = JSON.parse(JSON.stringify(roomState.teams || {}));
+            for (let i = 1; i <= teamCount; i++) {
+                const tid = String(i);
+                if (!teams[tid] || !teams[tid].ready || !teams[tid].ships || teams[tid].ships.length === 0) {
+                    showToast(`${tid}팀이 아직 함선 배치를 완료하지 않았습니다!`, 'warning');
+                    return;
+                }
+            }
+
+            await updateDoc(getRoomDocRef(session.roomCode), {
+                phase: 'BATTLE',
+                round: 1,
+                roundRevealed: false,
+                roundActions: { '1': {} }
+            });
+            SoundFX.correct();
+            showToast('라운드 1 전투가 시작되었습니다!', 'success');
+        });
+
+        // 관리자: 단답형 오답을 정답으로 정정
+        async function overrideShortAnswerCorrect(teamId) {
+            if (!session.roomCode || !roomState) return;
+            const roundKey = String(roomState.round);
+            const roundActions = JSON.parse(JSON.stringify(roomState.roundActions || {}));
+            if (roundActions[roundKey] && roundActions[roundKey][teamId]) {
+                roundActions[roundKey][teamId].correct = true;
+                await updateDoc(getRoomDocRef(session.roomCode), { roundActions });
+                SoundFX.correct();
+                showToast(`${teamId}팀의 답안을 정답으로 정정했습니다!`, 'success');
+            }
+        }
+
+        // 관리자: 라운드 결과 띄우기 (아군 오폭 방지 + 중복 팀 피격 누적 + 탈락 판정)
+        document.getElementById('btn-admin-reveal').addEventListener('click', async () => {
+            if (!session.roomCode || !roomState) return;
+            const roundKey = String(roomState.round);
+            const currentActions = roomState.roundActions?.[roundKey] || {};
+            const solvedCells = JSON.parse(JSON.stringify(roomState.solvedCells || {}));
+            const teams = JSON.parse(JSON.stringify(roomState.teams || {}));
+            const teamCount = Number(roomState.teamCount || 2);
+
+            Object.values(currentActions).forEach(act => {
+                if (!act.correct || !act.coord) return;
+                const attackerId = String(act.teamId);
+                const coord = act.coord;
+
+                // 해당 좌표에 함선을 배치한 다른 상대 팀들 탐색 (자신의 함선은 제외!)
+                const newlyHitTeams = [];
+                for (let t = 1; t <= teamCount; t++) {
+                    const targetTid = String(t);
+                    if (targetTid === attackerId) continue; // 아군 오폭 방지
+                    const targetTeam = teams[targetTid];
+                    if (targetTeam && Array.isArray(targetTeam.ships)) {
+                        const hasShipHere = targetTeam.ships.some(s => (s.coords || []).includes(coord));
+                        if (hasShipHere) {
+                            newlyHitTeams.push(targetTid);
+                        }
+                    }
+                }
+
+                if (!solvedCells[coord]) {
+                    solvedCells[coord] = {
+                        revealedRound: roomState.round,
+                        hitTeams: newlyHitTeams
+                    };
+                } else {
+                    const mergedSet = new Set([...(solvedCells[coord].hitTeams || []), ...newlyHitTeams]);
+                    solvedCells[coord].hitTeams = Array.from(mergedSet);
+                }
+            });
+
+            // 팀별 전함 전멸(탈락) 여부 검사
+            let existingElimCount = Object.values(teams).filter(t => t.eliminated).length;
+            for (let t = 1; t <= teamCount; t++) {
+                const tid = String(t);
+                const teamObj = teams[tid];
+                if (!teamObj || teamObj.eliminated) continue;
+                const allCoords = [];
+                (teamObj.ships || []).forEach(s => allCoords.push(...(s.coords || [])));
+                if (allCoords.length > 0) {
+                    const allExposed = allCoords.every(c => solvedCells[c]?.hitTeams?.includes(tid));
+                    if (allExposed) {
+                        existingElimCount++;
+                        teamObj.eliminated = true;
+                        teamObj.eliminatedOrder = existingElimCount;
+                    }
+                }
+            }
+
+            // 생존 팀이 1팀 이하이면 자동 게임 종료
+            const aliveTeams = [];
+            for (let t = 1; t <= teamCount; t++) {
+                const tid = String(t);
+                if (teams[tid] && !teams[tid].eliminated) aliveTeams.push(tid);
+            }
+            const nextPhase = aliveTeams.length <= 1 ? 'ENDED' : 'BATTLE';
+
+            await updateDoc(getRoomDocRef(session.roomCode), {
+                solvedCells,
+                teams,
+                roundRevealed: true,
+                phase: nextPhase
+            });
+            SoundFX.correct();
+            showToast('라운드 결과가 진행화면에 공개되었습니다!', 'success');
+        });
+
+        // 관리자: 다음 라운드 넘기기
+        document.getElementById('btn-admin-next-round').addEventListener('click', async () => {
+            if (!session.roomCode || !roomState) return;
+            const nextRound = Number(roomState.round || 1) + 1;
+            const roundActions = JSON.parse(JSON.stringify(roomState.roundActions || {}));
+            roundActions[String(nextRound)] = {};
+
+            await updateDoc(getRoomDocRef(session.roomCode), {
+                round: nextRound,
+                roundRevealed: false,
+                roundActions
+            });
+            SoundFX.correct();
+            showToast(`ROUND ${nextRound}로 전환되었습니다!`, 'info');
+        });
+
+        // 관리자: 수동 게임 종료 및 순위 발표
+        document.getElementById('btn-admin-end-game').addEventListener('click', async () => {
+            if (!session.roomCode || !roomState) return;
+            await updateDoc(getRoomDocRef(session.roomCode), { phase: 'ENDED' });
+            SoundFX.correct();
+        });
+
+        // =========================================================================
+        // 8. 진행화면 (Main Display Screen) 렌더링
+        // =========================================================================
+        function renderDisplayScreen() {
+            if (!roomState) return;
+            const rows = getBoardRows();
+            const cols = getBoardCols();
+            const teamCount = Number(roomState.teamCount || 2);
+
+            const phaseBadge = document.getElementById('display-phase-badge');
+            const subMsg = document.getElementById('display-sub-msg');
+            if (roomState.phase === 'SETUP') {
+                phaseBadge.textContent = '작전 준비 및 함선 배치 중';
+                subMsg.textContent = '각 팀은 기기에서 함선 배치를 완료해 주세요!';
+            } else if (roomState.phase === 'ENDED') {
+                phaseBadge.textContent = '해전 종료';
+                subMsg.textContent = '최종 순위가 집계되었습니다.';
+            } else if (roomState.roundRevealed) {
+                phaseBadge.textContent = `ROUND ${roomState.round} 결과 공개!`;
+                subMsg.textContent = '불꽃이 표시된 칸은 해당 색상 팀의 함선이 피격된 위치입니다.';
+            } else {
+                phaseBadge.textContent = `ROUND ${roomState.round} 퀴즈 작전 진행 중`;
+                subMsg.textContent = '각 팀은 격자 한 칸을 선택해 퀴즈를 풀고 포탄을 장전하세요!';
+            }
+
+            // 상단 팀 범례
+            const legendEl = document.getElementById('display-team-legend');
+            legendEl.innerHTML = '';
+            for (let t = 1; t <= teamCount; t++) {
+                const tid = String(t);
+                const theme = TEAM_THEMES[tid];
+                const tName = roomState.teams?.[tid]?.name || theme.name;
+                const item = document.createElement('span');
+                item.className = `px-2.5 py-1 rounded-lg border ${theme.border} ${theme.softBg} ${theme.text} flex items-center gap-1.5`;
+                item.innerHTML = `<span class="w-2.5 h-2.5 rounded-full ${theme.badgeBg}"></span>${tName}`;
+                legendEl.appendChild(item);
+            }
+
+            // 10x10 (또는 m x n) 공용 전장 그리드
+            const grid = document.getElementById('display-battle-grid');
+            grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+            grid.innerHTML = '';
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const coord = `${r}_${c}`;
+                    const solved = roomState.solvedCells?.[coord];
+                    const cell = document.createElement('div');
+                    cell.id = `display-cell-${coord}`;
+                    cell.className = 'cell ocean-cell disabled-cell';
+
+                    const coordLabel = document.createElement('span');
+                    coordLabel.className = 'text-[10px] font-radar text-slate-400 font-bold';
+                    coordLabel.textContent = coordToLabel(coord);
+                    cell.appendChild(coordLabel);
+
+                    if (solved) {
+                        cell.classList.add('solved-cell');
+                        if (solved.hitTeams && solved.hitTeams.length > 0) {
+                            cell.classList.add('hit-fire');
+                            const fireIcon = document.createElement('i');
+                            fireIcon.className = 'fa-solid fa-fire text-orange-400 text-sm sm:text-base fire-icon-anim my-0.5';
+                            cell.appendChild(fireIcon);
+
+                            const badgesWrap = document.createElement('div');
+                            badgesWrap.className = 'flex flex-wrap justify-center gap-0.5 px-0.5';
+                            solved.hitTeams.forEach(hitTid => {
+                                const th = TEAM_THEMES[hitTid];
+                                if (!th) return;
+                                const b = document.createElement('span');
+                                b.className = `${th.badgeBg} text-slate-950 font-black text-[9px] px-1 rounded leading-tight`;
+                                b.textContent = th.short;
+                                badgesWrap.appendChild(b);
+                            });
+                            cell.appendChild(badgesWrap);
+                        } else {
+                            cell.classList.add('miss-splash');
+                            const waterIcon = document.createElement('i');
+                            waterIcon.className = 'fa-solid fa-water text-sky-400 text-sm sm:text-base mt-0.5';
+                            cell.appendChild(waterIcon);
+                        }
+                    }
+
+                    grid.appendChild(cell);
+                }
+            }
+
+            // 하단 포탑 바
+            const turretsBar = document.getElementById('display-turrets-bar');
+            turretsBar.style.gridTemplateColumns = `repeat(${teamCount}, minmax(0, 1fr))`;
+            turretsBar.innerHTML = '';
+
+            const currentActions = roomState.roundActions?.[String(roomState.round)] || {};
+            for (let t = 1; t <= teamCount; t++) {
+                const tid = String(t);
+                const theme = TEAM_THEMES[tid];
+                const teamObj = roomState.teams?.[tid] || { name: theme.name, ready: false, eliminated: false };
+                const act = currentActions[tid];
+
+                let statusText = '대기 중';
+                if (roomState.phase === 'SETUP') {
+                    statusText = teamObj.ready ? '함대 배치 완료' : '함선 배치 중...';
+                } else if (teamObj.eliminated) {
+                    statusText = '함대 전멸 (탈락)';
+                } else if (act) {
+                    statusText = act.correct ? `조준 완료 (${coordToLabel(act.coord)})` : '이번 라운드 오답';
+                } else if (roomState.phase === 'BATTLE') {
+                    statusText = '퀴즈 도전 중...';
+                }
+
+                const turret = document.createElement('div');
+                turret.id = `display-turret-${tid}`;
+                turret.className = `rounded-2xl border-2 ${theme.border} ${theme.softBg} p-2.5 text-center shadow-lg ${teamObj.eliminated ? 'opacity-45 grayscale' : ''}`;
+                turret.innerHTML = `
+                    <div class="flex items-center justify-center gap-1.5 font-black text-xs sm:text-sm ${theme.text}">
+                        <i class="fa-solid fa-crosshairs"></i>
+                        <span class="truncate">${teamObj.name}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-200 font-bold mt-1">${statusText}</div>
+                `;
+                turretsBar.appendChild(turret);
+            }
+        }
+
+        // =========================================================================
+        // 9. 참가자 화면 (Player Screen - 함선 배치 & 전투 모드)
+        // =========================================================================
+        function renderPlayerScreen() {
+            if (!roomState || !session.teamId) return;
+            const myTeam = roomState.teams?.[session.teamId];
+            if (!myTeam) return;
+
+            const setupView = document.getElementById('player-setup-view');
+            const battleView = document.getElementById('player-battle-view');
+
+            if (roomState.phase === 'SETUP') {
+                setupView.classList.remove('hidden');
+                battleView.classList.add('hidden');
+                renderPlayerSetupView(myTeam);
+            } else {
+                setupView.classList.add('hidden');
+                battleView.classList.remove('hidden');
+                renderPlayerBattleView(myTeam);
+            }
+        }
+
+        function getShipPlacementCoords(anchorR, anchorC, size, orientation) {
+            const rows = getBoardRows();
+            const cols = getBoardCols();
+            const coords = [];
+            for (let i = 0; i < size; i++) {
+                const r = orientation === 'V' ? anchorR + i : anchorR;
+                const c = orientation === 'H' ? anchorC + i : anchorC;
+                if (r >= rows || c >= cols) return null;
+                coords.push(`${r}_${c}`);
+            }
+            return coords;
+        }
+
+        function isPlacementValid(shipId, coords) {
+            if (!coords) return false;
+            for (const [otherId, otherShip] of Object.entries(setupState.placedShips)) {
+                if (otherId === shipId) continue;
+                for (const c of coords) {
+                    if (otherShip.coords.includes(c)) return false;
+                }
+            }
+            return true;
+        }
+
+        function renderPlayerSetupView(myTeam) {
+            const rows = getBoardRows();
+            const cols = getBoardCols();
+            const shipsConfig = getActiveShipsConfig();
+
+            document.getElementById('player-setup-size-label').textContent = `${rows}×${cols}`;
+            document.getElementById('player-orient-text').textContent = setupState.orientation === 'H' ? '가로' : '세로';
+
+            // 유효하지 않은 이전 배치 정리
+            const validIds = new Set(shipsConfig.map(s => s.id));
+            Object.keys(setupState.placedShips).forEach(id => {
+                if (!validIds.has(id)) delete setupState.placedShips[id];
+            });
+            if (!validIds.has(setupState.selectedShipId) && shipsConfig.length > 0) {
+                setupState.selectedShipId = shipsConfig[0].id;
+            }
+
+            // 서버에 이미 배치 저장된 경우 동기화
+            if (myTeam.ready && Array.isArray(myTeam.ships) && myTeam.ships.length > 0 && Object.keys(setupState.placedShips).length === 0) {
+                myTeam.ships.forEach(s => {
+                    setupState.placedShips[s.id] = s;
+                });
+            }
+
+            // 함선 선택 목록
+            const selectorEl = document.getElementById('player-ship-selector');
+            selectorEl.innerHTML = '';
+            shipsConfig.forEach(ship => {
+                const placed = setupState.placedShips[ship.id];
+                const isSelected = setupState.selectedShipId === ship.id;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.disabled = myTeam.ready;
+                btn.className = `w-full p-2.5 rounded-xl border flex items-center justify-between text-xs font-bold transition ${
+                    isSelected ? 'border-amber-400 bg-amber-500/20 text-amber-200' : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                }`;
+                btn.innerHTML = `
+                    <span class="flex items-center gap-2">
+                        <i class="fa-solid ${ship.icon} text-sky-400"></i>
+                        <span>${ship.name} (${ship.size}칸)</span>
+                    </span>
+                    <span class="${placed ? 'text-emerald-400' : 'text-slate-500'}">${placed ? '배치됨 ✓' : '미배치'}</span>
+                `;
+                btn.addEventListener('click', () => {
+                    SoundFX.click();
+                    setupState.selectedShipId = ship.id;
+                    renderPlayerSetupView(myTeam);
+                });
+                selectorEl.appendChild(btn);
+            });
+
+            // 배치 그리드
+            const grid = document.getElementById('player-setup-grid');
+            grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+            grid.innerHTML = '';
+
+            const occupiedSet = new Set();
+            Object.values(setupState.placedShips).forEach(s => s.coords.forEach(c => occupiedSet.add(c)));
+
+            let previewCoords = [];
+            let previewOk = false;
+            if (!myTeam.ready && setupState.hoverAnchor) {
+                const curShip = shipsConfig.find(s => s.id === setupState.selectedShipId);
+                if (curShip) {
+                    const [hr, hc] = setupState.hoverAnchor.split('_').map(Number);
+                    const coords = getShipPlacementCoords(hr, hc, curShip.size, setupState.orientation);
+                    if (coords) {
+                        previewCoords = coords;
+                        previewOk = isPlacementValid(curShip.id, coords);
+                    } else {
+                        previewCoords = [`${hr}_${hc}`];
+                        previewOk = false;
+                    }
+                }
+            }
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const coord = `${r}_${c}`;
+                    const cell = document.createElement('div');
+                    cell.className = 'cell ocean-cell';
+                    if (occupiedSet.has(coord)) cell.classList.add('my-ship-cell');
+                    if (previewCoords.includes(coord)) {
+                        cell.classList.add(previewOk ? 'preview-valid' : 'preview-invalid');
+                    }
+
+                    const lbl = document.createElement('span');
+                    lbl.className = 'text-[9px] font-radar text-slate-400';
+                    lbl.textContent = coordToLabel(coord);
+                    cell.appendChild(lbl);
+
+                    if (!myTeam.ready) {
+                        cell.addEventListener('mouseenter', () => {
+                            setupState.hoverAnchor = coord;
+                            renderPlayerSetupView(myTeam);
+                        });
+                        cell.addEventListener('click', () => {
+                            const curShip = shipsConfig.find(s => s.id === setupState.selectedShipId);
+                            if (!curShip) return;
+                            const coords = getShipPlacementCoords(r, c, curShip.size, setupState.orientation);
+                            if (!coords || !isPlacementValid(curShip.id, coords)) {
+                                SoundFX.wrong();
+                                showToast('해당 위치에는 함선을 배치할 수 없습니다.', 'warning');
+                                return;
+                            }
+                            SoundFX.click();
+                            setupState.placedShips[curShip.id] = {
+                                id: curShip.id,
+                                name: curShip.name,
+                                size: curShip.size,
+                                coords
+                            };
+                            const nextUnplaced = shipsConfig.find(s => !setupState.placedShips[s.id]);
+                            if (nextUnplaced) setupState.selectedShipId = nextUnplaced.id;
+                            renderPlayerSetupView(myTeam);
+                        });
+                    }
+                    grid.appendChild(cell);
+                }
+            }
+
+            const allPlaced = shipsConfig.every(s => !!setupState.placedShips[s.id]);
+            const readyBtn = document.getElementById('btn-player-ready');
+            readyBtn.disabled = !allPlaced || myTeam.ready;
+            readyBtn.innerHTML = myTeam.ready
+                ? '<i class="fa-solid fa-hourglass-half mr-1.5"></i> 배치 완료! 게임 시작 대기 중...'
+                : '<i class="fa-solid fa-check-double mr-1.5"></i> 배치 완료 및 대기';
+        }
+
+        document.getElementById('btn-player-rotate').addEventListener('click', () => {
+            setupState.orientation = setupState.orientation === 'H' ? 'V' : 'H';
+            SoundFX.click();
+            renderPlayerScreen();
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if ((e.key === 'r' || e.key === 'R') && roomState?.phase === 'SETUP' && session.role === 'PLAYER') {
+                setupState.orientation = setupState.orientation === 'H' ? 'V' : 'H';
+                SoundFX.click();
+                renderPlayerScreen();
+            }
+        });
+
+        document.getElementById('btn-player-random').addEventListener('click', () => {
+            const myTeam = roomState?.teams?.[session.teamId];
+            if (!myTeam || myTeam.ready) return;
+            const rows = getBoardRows();
+            const cols = getBoardCols();
+            const shipsConfig = getActiveShipsConfig();
+            setupState.placedShips = {};
+
+            for (const ship of shipsConfig) {
+                let placed = false;
+                for (let attempt = 0; attempt < 200; attempt++) {
+                    const orient = Math.random() < 0.5 ? 'H' : 'V';
+                    const r = Math.floor(Math.random() * rows);
+                    const c = Math.floor(Math.random() * cols);
+                    const coords = getShipPlacementCoords(r, c, ship.size, orient);
+                    if (coords && isPlacementValid(ship.id, coords)) {
+                        setupState.placedShips[ship.id] = {
+                            id: ship.id,
+                            name: ship.name,
+                            size: ship.size,
+                            coords
+                        };
+                        placed = true;
+                        break;
+                    }
+                }
+                if (!placed) {
+                    showToast('무작위 배치 중 공간이 부족해 다시 시도해 주세요.', 'warning');
+                    return;
+                }
+            }
+            SoundFX.correct();
+            renderPlayerScreen();
+        });
+
+        document.getElementById('btn-player-ready').addEventListener('click', async () => {
+            if (!session.roomCode || !session.teamId || !roomState) return;
+            const shipsConfig = getActiveShipsConfig();
+            if (!shipsConfig.every(s => !!setupState.placedShips[s.id])) return;
+
+            const teams = JSON.parse(JSON.stringify(roomState.teams || {}));
+            teams[session.teamId].ships = Object.values(setupState.placedShips);
+            teams[session.teamId].ready = true;
+
+            await updateDoc(getRoomDocRef(session.roomCode), { teams });
+            SoundFX.correct();
+            showToast('함선 배치가 확정되었습니다! 진행자의 게임 시작을 기다리세요.', 'success');
+        });
+
+        // 전투 중 참가자 화면 렌더링 (전술 안개 모드: 내 함선 위치 비표시)
+        function renderPlayerBattleView(myTeam) {
+            const rows = getBoardRows();
+            const cols = getBoardCols();
+            const theme = TEAM_THEMES[session.teamId] || TEAM_THEMES['1'];
+            const currentActions = roomState.roundActions?.[String(roomState.round)] || {};
+            const myAction = currentActions[session.teamId];
+
+            document.getElementById('player-team-badge').textContent = myTeam.name;
+            document.getElementById('player-team-badge').className = `text-xs font-black ${theme.text}`;
+
+            const turnBadge = document.getElementById('player-turn-badge');
+            const instTitle = document.getElementById('player-instruction-title');
+            const instDesc = document.getElementById('player-instruction-desc');
+
+            const canChallenge = roomState.phase === 'BATTLE' && !myTeam.eliminated && !myAction && !roomState.roundRevealed;
+
+            if (myTeam.eliminated) {
+                turnBadge.textContent = '함대 전멸 (관전 모드)';
+                turnBadge.className = 'text-xs font-black px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400';
+                instTitle.textContent = '우리 팀의 모든 전함이 격침되었습니다.';
+                instDesc.textContent = '남은 팀들의 해전 전황을 실시간으로 관전할 수 있습니다.';
+            } else if (myAction) {
+                if (myAction.correct) {
+                    turnBadge.textContent = '조준 및 포탄 장전 완료!';
+                    turnBadge.className = 'text-xs font-black px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300';
+                    instTitle.textContent = `좌표 ${coordToLabel(myAction.coord)}에 포탄이 조준되었습니다!`;
+                    instDesc.textContent = '진행자가 라운드 결과를 공개할 때까지 긴장을 늦추지 마세요!';
+                } else {
+                    turnBadge.textContent = '이번 라운드 행동 종료';
+                    turnBadge.className = 'text-xs font-black px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-300';
+                    instTitle.textContent = '아쉽게도 이번 라운드 퀴즈를 맞히지 못했습니다.';
+                    instDesc.textContent = '다음 라운드로 전환되면 다시 퀴즈에 도전할 수 있습니다.';
+                }
+            } else if (roomState.roundRevealed) {
+                turnBadge.textContent = '라운드 결과 공개 중';
+                turnBadge.className = 'text-xs font-black px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300';
+                instTitle.textContent = '진행화면을 통해 이번 라운드 포격 결과를 확인하세요!';
+                instDesc.textContent = '잠시 후 다음 라운드가 시작됩니다.';
+            } else {
+                turnBadge.textContent = '퀴즈 도전 가능';
+                turnBadge.className = 'text-xs font-black px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400';
+                instTitle.textContent = '격자 한 칸을 선택해 퀴즈에 도전하세요!';
+                instDesc.textContent = '퀴즈를 맞히면 해당 칸에 포탄을 발사합니다. (우리 팀 함선은 아군 포격에 맞지 않으니 자유롭게 좌표를 노리세요!)';
+            }
+
+            // 전투 그리드 (내 함선 위치는 숨기고 공개된 결과 및 내 조준 상태만 표시)
+            const grid = document.getElementById('player-battle-grid');
+            grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+            grid.innerHTML = '';
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const coord = `${r}_${c}`;
+                    const solved = roomState.solvedCells?.[coord];
+                    const isMyAimed = myAction && myAction.correct && myAction.coord === coord && !roomState.roundRevealed;
+                    const cell = document.createElement('div');
+                    cell.className = 'cell ocean-cell';
+
+                    if (solved) {
+                        cell.classList.add('solved-cell');
+                    } else if (!canChallenge) {
+                        cell.classList.add('disabled-cell');
+                    } else {
+                        cell.classList.add('has-quiz-dot');
+                    }
+
+                    const lbl = document.createElement('span');
+                    lbl.className = 'text-[9px] font-radar text-slate-400';
+                    lbl.textContent = coordToLabel(coord);
+                    cell.appendChild(lbl);
+
+                    if (isMyAimed) {
+                        cell.classList.add('ring-2', 'ring-amber-400', 'bg-amber-500/25');
+                        const aimIcon = document.createElement('i');
+                        aimIcon.className = 'fa-solid fa-crosshairs text-amber-400 text-xs mt-0.5 animate-pulse';
+                        cell.appendChild(aimIcon);
+                    } else if (solved) {
+                        if (solved.hitTeams && solved.hitTeams.length > 0) {
+                            cell.classList.add('hit-fire');
+                            const fireIcon = document.createElement('i');
+                            fireIcon.className = 'fa-solid fa-fire text-orange-400 text-xs fire-icon-anim';
+                            cell.appendChild(fireIcon);
+
+                            const bWrap = document.createElement('div');
+                            bWrap.className = 'flex flex-wrap justify-center gap-0.5';
+                            solved.hitTeams.forEach(hitTid => {
+                                const th = TEAM_THEMES[hitTid];
+                                if (!th) return;
+                                const b = document.createElement('span');
+                                b.className = `${th.badgeBg} text-slate-950 font-black text-[8px] px-1 rounded leading-tight`;
+                                b.textContent = th.short;
+                                bWrap.appendChild(b);
+                            });
+                            cell.appendChild(bWrap);
+                        } else {
+                            cell.classList.add('miss-splash');
+                            const waterIcon = document.createElement('i');
+                            waterIcon.className = 'fa-solid fa-water text-sky-400 text-xs mt-0.5';
+                            cell.appendChild(waterIcon);
+                        }
+                    }
+
+                    if (!solved && canChallenge) {
+                        cell.addEventListener('click', () => openPlayerQuizModal(coord));
+                    }
+                    grid.appendChild(cell);
+                }
+            }
+
+            // 우리 함대 생존 현황
+            const myShipsEl = document.getElementById('player-my-ships-status');
+            myShipsEl.innerHTML = '';
+            (myTeam.ships || []).forEach(ship => {
+                const total = ship.coords.length;
+                const hits = ship.coords.filter(c => roomState.solvedCells?.[c]?.hitTeams?.includes(session.teamId)).length;
+                const alive = total - hits;
+                const box = document.createElement('div');
+                box.className = `p-1.5 rounded-xl border ${alive === 0 ? 'border-rose-500/50 bg-rose-950/40 text-rose-400' : 'border-slate-700 bg-slate-950 text-sky-300'}`;
+                box.innerHTML = `
+                    <div class="font-bold truncate">${ship.name}</div>
+                    <div class="font-radar font-black text-xs mt-0.5">${alive}/${total}</div>
+                `;
+                myShipsEl.appendChild(box);
+            });
+
+            // 참가 팀 전황 요약
+            const allTeamsEl = document.getElementById('player-all-teams-status');
+            allTeamsEl.innerHTML = '';
+            const teamCount = Number(roomState.teamCount || 2);
+            for (let t = 1; t <= teamCount; t++) {
+                const tid = String(t);
+                const th = TEAM_THEMES[tid];
+                const tObj = roomState.teams?.[tid] || { name: th.name, eliminated: false };
+                const row = document.createElement('div');
+                row.className = `px-2.5 py-1.5 rounded-xl border ${th.border} ${th.softBg} flex items-center justify-between`;
+                row.innerHTML = `
+                    <span class="font-bold ${th.text} truncate">${tObj.name}</span>
+                    <span class="font-black ${tObj.eliminated ? 'text-rose-400' : 'text-emerald-400'}">${tObj.eliminated ? '격침' : '작전중'}</span>
+                `;
+                allTeamsEl.appendChild(row);
+            }
+        }
+
+        // =========================================================================
+        // 10. 참가자 퀴즈 팝업 모달 로직
+        // =========================================================================
+        function openPlayerQuizModal(coord) {
+            const quiz = roomState?.quizzes?.[coord];
+            if (!quiz) {
+                showToast('이 칸에는 아직 퀴즈가 등록되지 않았습니다.', 'warning');
+                return;
+            }
+            SoundFX.click();
+            playerBattleState.activeQuizCoord = coord;
+
+            const modal = document.getElementById('player-quiz-modal');
+            const box = document.getElementById('player-quiz-box');
+            box.classList.remove('shake-wrong', 'pulse-correct');
+
+            document.getElementById('pq-coord').textContent = coordToLabel(coord);
+            document.getElementById('pq-question').textContent = quiz.question;
+
+            const typeLabel = quiz.type === 'MCQ' ? '4지선다' : (quiz.type === 'OX' ? 'OX 퀴즈' : '단답형');
+            document.getElementById('pq-type').textContent = typeLabel;
+
+            const mcqArea = document.getElementById('pq-mcq-area');
+            const oxArea = document.getElementById('pq-ox-area');
+            const shortArea = document.getElementById('pq-short-area');
+
+            mcqArea.classList.add('hidden');
+            oxArea.classList.add('hidden');
+            shortArea.classList.add('hidden');
+
+            if (quiz.type === 'MCQ') {
+                mcqArea.classList.remove('hidden');
+                mcqArea.innerHTML = '';
+                (quiz.options || []).forEach((optText, idx) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'w-full text-left p-3 rounded-xl bg-slate-950 hover:bg-sky-900/50 border border-slate-700 hover:border-sky-400 text-sm font-bold text-white transition flex items-center gap-2.5';
+                    btn.innerHTML = `<span class="w-6 h-6 rounded-lg bg-slate-800 text-sky-400 font-radar font-black flex items-center justify-center shrink-0">${idx + 1}</span><span>${optText}</span>`;
+                    btn.addEventListener('click', () => submitPlayerQuizAnswer(String(idx), optText));
+                    mcqArea.appendChild(btn);
+                });
+            } else if (quiz.type === 'OX') {
+                oxArea.classList.remove('hidden');
+            } else {
+                shortArea.classList.remove('hidden');
+                const input = document.getElementById('pq-short-input');
+                input.value = '';
+                setTimeout(() => input.focus(), 100);
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        document.querySelectorAll('.pq-ox-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                submitPlayerQuizAnswer(btn.dataset.ox, btn.dataset.ox);
+            });
+        });
+
+        document.getElementById('btn-pq-short-submit').addEventListener('click', () => {
+            const val = document.getElementById('pq-short-input').value.trim();
+            if (!val) {
+                showToast('정답을 입력하세요.', 'warning');
+                return;
+            }
+            submitPlayerQuizAnswer(val, val);
+        });
+
+        document.getElementById('btn-pq-cancel').addEventListener('click', () => {
+            const modal = document.getElementById('player-quiz-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            playerBattleState.activeQuizCoord = null;
+        });
+
+        async function submitPlayerQuizAnswer(rawAnswer, displayAnswer) {
+            const coord = playerBattleState.activeQuizCoord;
+            if (!coord || !session.roomCode || !session.teamId || !roomState) return;
+            const quiz = roomState.quizzes?.[coord];
+            if (!quiz) return;
+
+            const roundKey = String(roomState.round);
+            if (roomState.roundActions?.[roundKey]?.[session.teamId]) {
+                showToast('이미 이번 라운드 도전을 완료했습니다.', 'warning');
+                return;
+            }
+
+            let isCorrect = false;
+            if (quiz.type === 'MCQ' || quiz.type === 'OX') {
+                isCorrect = String(rawAnswer).toUpperCase() === String(quiz.answer).toUpperCase();
+            } else {
+                const normUser = String(rawAnswer).replace(/\s+/g, '').toLowerCase();
+                const normAns = String(quiz.answer).replace(/\s+/g, '').toLowerCase();
+                isCorrect = normUser === normAns;
+            }
+
+            const box = document.getElementById('player-quiz-box');
+            if (isCorrect) {
+                SoundFX.correct();
+                box.classList.add('pulse-correct');
+                showToast('정답입니다! 해당 좌표에 포탄을 조준했습니다!', 'success');
+            } else {
+                SoundFX.wrong();
+                box.classList.add('shake-wrong');
+                showToast('오답입니다! 다음 라운드를 기다려 주세요.', 'error');
+            }
+
+            const roundActions = JSON.parse(JSON.stringify(roomState.roundActions || {}));
+            if (!roundActions[roundKey]) roundActions[roundKey] = {};
+            roundActions[roundKey][session.teamId] = {
+                teamId: session.teamId,
+                coord,
+                correct: isCorrect,
+                userAnswer: displayAnswer,
+                timestamp: Date.now()
+            };
+
+            await updateDoc(getRoomDocRef(session.roomCode), { roundActions });
+
+            setTimeout(() => {
+                const modal = document.getElementById('player-quiz-modal');
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                playerBattleState.activeQuizCoord = null;
+            }, 650);
+        }
+
+        // =========================================================================
+        // 11. 최종 순위 시상식 모달 렌더링
+        // =========================================================================
+        function renderGameOverModal() {
+            if (!roomState) return;
+            const modal = document.getElementById('gameover-modal');
+            const listEl = document.getElementById('final-rankings-list');
+            const teamCount = Number(roomState.teamCount || 2);
+
+            const rankings = [];
+            for (let t = 1; t <= teamCount; t++) {
+                const tid = String(t);
+                const theme = TEAM_THEMES[tid];
+                const tObj = roomState.teams?.[tid] || { name: theme.name, ships: [], eliminated: false, eliminatedOrder: null };
+                const totalCells = (tObj.ships || []).reduce((acc, s) => acc + (s.coords?.length || 0), 0);
+                let hitCells = 0;
+                (tObj.ships || []).forEach(s => {
+                    (s.coords || []).forEach(c => {
+                        if (roomState.solvedCells?.[c]?.hitTeams?.includes(tid)) hitCells++;
+                    });
+                });
+                rankings.push({
+                    tid,
+                    name: tObj.name,
+                    theme,
+                    eliminated: !!tObj.eliminated,
+                    eliminatedOrder: tObj.eliminatedOrder || 999,
+                    remainingCells: Math.max(0, totalCells - hitCells),
+                    totalCells
+                });
+            }
+
+            // 생존 팀 우선 -> 남은 함선 칸 수 많은 순 -> 늦게 탈락한 순으로 정렬
+            rankings.sort((a, b) => {
+                if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+                if (!a.eliminated && b.remainingCells !== a.remainingCells) return b.remainingCells - a.remainingCells;
+                return b.eliminatedOrder - a.eliminatedOrder;
+            });
+
+            listEl.innerHTML = '';
+            rankings.forEach((item, idx) => {
+                const rank = idx + 1;
+                const medal = rank === 1 ? '🥇' : (rank === 2 ? '🥈' : (rank === 3 ? '🥉' : `${rank}위`));
+                const row = document.createElement('div');
+                row.className = `p-3.5 rounded-2xl border-2 ${rank === 1 ? 'border-amber-400 bg-amber-500/15' : 'border-slate-700 bg-slate-950'} flex items-center justify-between`;
+                row.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <span class="text-2xl font-black">${medal}</span>
+                        <div>
+                            <div class="font-black text-base ${item.theme.text}">${item.name}</div>
+                            <div class="text-xs text-slate-400">${item.eliminated ? '함대 전멸' : `생존 함선 ${item.remainingCells}/${item.totalCells}칸`}</div>
+                        </div>
+                    </div>
+                    <span class="font-radar font-black text-sm ${rank === 1 ? 'text-amber-400' : 'text-slate-400'}">${rank}ST</span>
+                `;
+                listEl.appendChild(row);
+            });
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+    </script>
+</body>
+</html>
